@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Inspect, listen to and compare Zoom B1 FOUR tone matching results.">
+  <title>Bass Match Lab</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="example.js"></script>
+  <script defer src="app.js"></script>
+  <script defer src="matcher-dsp.js"></script>
+  <script defer src="matcher-input.js"></script>
+  <script defer src="matcher-search.js"></script>
+  <script defer src="fit-ui.js"></script>
+  <script defer src="di-library.js"></script>
+</head>
+<body>
+  <header class="masthead">
+    <a class="brand" href="#top"><span class="meter" aria-hidden="true"><i></i><i></i><i></i><i></i></span> Bass Match Lab</a>
+    <nav aria-label="Page sections"><a href="#fit">Fit a clip</a><a href="#inspector">Inspector</a><a href="#method">Method</a></nav>
+    <span class="device">ZOOM B1 FOUR</span>
+  </header>
+
+  <main id="top">
+    <section class="intro" aria-labelledby="title">
+      <div>
+        <p class="eyebrow">Bass tone matching</p>
+        <h1 id="title">Match inspector</h1>
+        <p class="subtitle">Hear the reference and the match side by side. Inspect the score, signal chain and settings behind each candidate.</p>
+      </div>
+      <div class="import">
+        <label class="primary file-action">Open report &amp; WAVs<input id="files" type="file" accept=".json,.wav,application/json,audio/wav" multiple></label>
+        <button id="reset" type="button" class="quiet" hidden>Return to demo</button>
+        <p id="file-status" role="status">Select <code>report.json</code> and its WAVs together. Files stay in this browser.</p>
+      </div>
+    </section>
+
+    <section class="panel fit-panel" id="fit" aria-labelledby="fit-heading">
+      <div class="panel-heading">
+        <div>
+          <h2 id="fit-heading">Fit a bass clip</h2>
+          <p>Use an isolated bass track. Add the same take as a clean DI if you have it.</p>
+        </div>
+      </div>
+      <form id="fit-form">
+        <div class="fit-files">
+          <label>Processed bass<input id="fit-target" type="file" accept="audio/*,.wav,.mp3,.flac,.m4a,.ogg,.aif,.aiff" required></label>
+          <label><span>Clean DI <small>Optional</small></span><input id="fit-di" type="file" accept="audio/*,.wav,.mp3,.flac,.m4a,.ogg,.aif,.aiff"></label>
+        </div>
+        <div class="fit-options">
+          <label>Start time<input id="fit-start" type="text" inputmode="decimal" placeholder="0:00" aria-describedby="fit-time-help"></label>
+          <label>End time<input id="fit-end" type="text" inputmode="decimal" placeholder="Auto" aria-describedby="fit-time-help"></label>
+          <label>Assumed technique<select id="fit-style"><option value="finger">Fingerstyle</option><option value="pick">Picked</option></select></label>
+        </div>
+        <p id="fit-time-help">Enter seconds or mm:ss. Blank fields use up to 30 seconds from the start. Timestamps apply to both files.</p>
+        <details class="fit-assumptions">
+          <summary>Search assumptions <span id="fit-chain-summary"></span></summary>
+          <div class="fit-options fit-order-options">
+            <label>Effect order<select id="fit-order">
+              <option value="eq-before-amp">Compressor → Overdrive → EQ → Amp → Cabinet</option>
+              <option value="eq-before-drive">Compressor → EQ → Overdrive → Amp → Cabinet</option>
+              <option value="eq-after-amp">Compressor → Overdrive → Amp → EQ → Cabinet</option>
+            </select></label>
+            <label>Search effort<select id="fit-effort"><option value="400">Standard</option><option value="1200">Thorough</option></select></label>
+          </div>
+          <div id="fit-stages"></div>
+          <p>Required blocks stay in the patch. Optional blocks can be skipped. A cabinet plays after its amp.</p>
+        </details>
+        <div class="fit-actions">
+          <button type="submit" class="primary" id="fit-submit">Find Zoom settings</button>
+          <button type="button" class="quiet" id="fit-cancel" hidden>Cancel</button>
+          <button type="button" class="quiet" id="fit-export" hidden>Download results</button>
+          <progress id="fit-progress" max="100" value="0" aria-label="Fit progress" hidden></progress>
+          <p id="fit-status" role="status" aria-live="polite"></p>
+        </div>
+      </form>
+    </section>
+
+    <section id="inspector" aria-label="Match data">
+      <div class="run-strip">
+        <div><span class="run-label"><i></i><span id="run-kind">Example session</span></span><strong id="run-name">Fingerstyle bass</strong></div>
+        <p id="run-note">Synthetic audio and illustrative scores. Open a matcher report to inspect your own run.</p>
+      </div>
+      <div class="workspace">
+        <div class="left-column">
+          <section class="panel audio-panel" aria-labelledby="audio-heading">
+            <div class="panel-heading">
+              <div><h2 id="audio-heading">Listen &amp; compare</h2><p>Switch tracks at the same playback position.</p></div>
+              <span class="mono sample-rate" id="sample-rate"></span>
+            </div>
+            <div class="transport">
+              <button id="play" class="play" type="button" aria-label="Play"><span id="play-icon" aria-hidden="true">▶</span></button>
+              <div id="audio-tabs" class="track-options" role="group" aria-label="Audio source"></div>
+              <output id="clock" class="mono">0:00.0</output>
+            </div>
+            <div id="tracks"></div>
+            <div class="timeline" id="timeline" aria-hidden="true"></div>
+            <p class="audio-help" id="audio-help"></p>
+          </section>
+          <section class="panel" aria-labelledby="rank-heading">
+            <div class="panel-heading">
+              <div><h2 id="rank-heading">Candidates</h2><p id="rank-note">Lower scores are closer under the same comparison.</p></div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th scope="col">Patch</th><th scope="col">Effects</th><th scope="col" id="score-label">Fit</th><th scope="col">Δ Best</th><th scope="col" id="validation-label">Held out</th></tr></thead>
+                <tbody id="results"></tbody>
+              </table>
+            </div>
+          </section>
+          <section class="panel library-panel" aria-labelledby="library-title">
+            <div class="panel-heading">
+              <div><h2 id="library-title">Clean DI library</h2><p>Play the selected patch on any clip in your local folder.</p></div>
+            </div>
+            <div class="library-controls">
+              <div class="library-actions">
+                <label class="primary file-action">Open DI folder<input id="library-folder" type="file" webkitdirectory multiple></label>
+                <label class="quiet file-action">Open audio files<input id="library-files" type="file" accept="audio/*,.wav,.mp3,.flac,.m4a,.ogg,.aif,.aiff" multiple></label>
+              </div>
+              <label class="library-clip" for="library-clip">Clean clip <select id="library-clip" disabled><option>Open a DI folder first</option></select></label>
+              <div class="track-options" role="group" aria-label="Library playback source">
+                <button id="library-dry" type="button" aria-pressed="false" disabled>Clean</button>
+                <button id="library-wet" type="button" aria-pressed="true" disabled>With selected patch</button>
+              </div>
+              <audio id="library-player" controls preload="metadata" aria-label="Library clip playback" hidden></audio>
+              <p id="library-status" role="status">Choose the <code>di-library</code> folder, or pick your own audio files.</p>
+            </div>
+          </section>
+        </div>
+
+        <aside class="right-column" aria-label="Selected patch">
+          <section class="panel rack-panel">
+            <div class="panel-heading">
+              <div><h2>Patch <span id="patch-id"></span></h2><p>Enter the blocks in pedal slot order.</p></div>
+              <button id="download" type="button" class="quiet compact">Save JSON</button>
+            </div>
+            <ol id="rack"></ol>
+          </section>
+          <section class="panel stats-panel" aria-labelledby="run-data-heading">
+            <div class="panel-heading"><h2 id="run-data-heading">Run data</h2></div>
+            <dl id="run-stats"></dl>
+            <p id="run-intervals"></p>
+          </section>
+        </aside>
+      </div>
+    </section>
+
+    <section class="method" id="method" aria-labelledby="method-title">
+      <p class="eyebrow">Under the hood</p>
+      <h2 id="method-title">How the match works</h2>
+      <div class="method-grid">
+        <article><h3>Align or estimate the input</h3><p>For a same-take DI, the matcher lines up the note envelopes and refines the shift by matching the waveform. With only a wet track, it estimates pitch from repeating waveform cycles and synthesizes a clean pluck for the detected notes. Fingerstyle and pickstyle use different harmonic profiles.</p></article>
+        <article><h3>Render legal pedal settings</h3><p>It tries a subset of documented Zoom models and bypass options. The offline models approximate compression with an envelope follower, drive with soft clipping, EQ with filters, and amp and cab with saturation and frequency shaping.</p></article>
+        <article><h3>Score the sound</h3><p>Short and long spectral windows compare harmonics and note attacks. An RMS envelope compares loudness through time. The score keeps absolute gain and adds a small clipping penalty. With a synthetic DI, the score allows more timing variation.</p></article>
+        <article><h3>Refine and measure</h3><p>Each chain gets a starting evaluation. The search tries more settings on the promising chains, then reports scores on a separate passage when the clip has enough active material. Reamping the same DI lets you rank the candidates using the physical pedal.</p></article>
+      </div>
+      <p class="method-note">A wet-only track can suggest a usable patch. Pickup response, playing dynamics and effects all shape that recording, so the assumed DI changes the answer. Offline and hardware scores describe different comparisons.</p>
+      <details class="pedal-check">
+        <summary>Check a USB pedal connection</summary>
+        <p>Connect the B1 FOUR with a data-capable USB cable. The check lists visible MIDI ports. Use Guitar Lab or the pedal’s Edit mode to enter the settings.</p>
+        <button class="quiet" id="check-midi" type="button">Check MIDI ports</button>
+        <p id="midi-status" role="status"></p>
+      </details>
+    </section>
+  </main>
+  <audio id="audio" preload="metadata"></audio>
+</body>
+</html>
