@@ -13,11 +13,14 @@
   <script defer src="matcher-search.js"></script>
   <script defer src="fit-ui.js"></script>
   <script defer src="di-library.js"></script>
+  <script defer src="pedal-catalog.js"></script>
+  <script defer src="pedal-codec.js"></script>
+  <script defer src="pedal-ui.js"></script>
 </head>
 <body>
   <header class="masthead">
     <a class="brand" href="#top"><span class="meter" aria-hidden="true"><i></i><i></i><i></i><i></i></span> Bass Match Lab</a>
-    <nav aria-label="Page sections"><a href="#fit">Fit a clip</a><a href="#inspector">Inspector</a><a href="#method">Method</a></nav>
+    <nav aria-label="Page sections"><a href="#fit">Fit a clip</a><a href="#inspector">Inspector</a><a href="#pedal">Pedal</a></nav>
     <span class="device">ZOOM B1 FOUR</span>
   </header>
 
@@ -140,6 +143,33 @@
             <div class="panel-heading"><h2 id="run-data-heading">Run data</h2></div>
             <dl id="run-stats"></dl>
             <p id="run-intervals"></p>
+          </section>
+          <section class="panel" id="pedal" aria-labelledby="pedal-title">
+            <div class="panel-heading">
+              <div><h2 id="pedal-title">USB pedal</h2><p>Read your saved patches or send the selected setup to a slot.</p></div>
+            </div>
+            <div class="pedal-controls">
+              <div class="library-actions">
+                <button class="primary" id="pedal-connect" type="button">Read my Zoom</button>
+                <button class="quiet" id="pedal-disconnect" type="button" hidden>Disconnect</button>
+              </div>
+              <label class="library-clip" for="pedal-slot" id="pedal-slot-label" hidden>Saved patch slot
+                <select id="pedal-slot"><option value="">Choose a slot</option></select>
+              </label>
+              <p id="pedal-slot-details" class="method-note" hidden></p>
+              <label class="library-clip" for="pedal-name" id="pedal-name-label" hidden>New patch name
+                <input id="pedal-name" type="text" maxlength="10" spellcheck="false">
+              </label>
+              <div class="library-actions">
+                <button class="quiet" id="pedal-backup" type="button" hidden>Back up slot</button>
+                <button class="quiet" id="pedal-review" type="button" hidden>Review transfer</button>
+              </div>
+              <div class="pedal-review" id="pedal-plan" hidden>
+                <p id="pedal-plan-text"></p>
+                <button class="primary" id="pedal-write" type="button">Write patch</button>
+              </div>
+              <p id="pedal-status" role="status">Use Chrome or Edge on Windows and allow MIDI device access.</p>
+            </div>
           </section>
         </aside>
       </div>

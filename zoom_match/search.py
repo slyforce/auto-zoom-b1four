@@ -60,12 +60,19 @@ class Domain:
         ]
 
     def encode(self, patch: list[dict]) -> tuple[int, ...]:
-        values = (
-            step.get("params", {}).get(name, spec["default"])
+        settings = (
+            (name, step.get("params", {}).get(name, spec["default"]))
             for step in patch
             for name, spec in MODEL[step["category"]][step["model"]]["parameters"].items()
         )
-        return tuple(options.index(value) for options, value in zip(self.controls, values))
+        knobs = []
+        for options, (name, value) in zip(self.controls, settings):
+            if name == "MID-F" and value not in options:
+                # Older reports used a guessed grid. Start refinement at the
+                # closest frequency that can actually be set on the pedal.
+                value = min(options, key=lambda position: abs(position - value))
+            knobs.append(options.index(value))
+        return tuple(knobs)
 
 
 def _domains(filters: dict[str, list[str]], orders: list[str], cabinet: bool) -> list[Domain]:

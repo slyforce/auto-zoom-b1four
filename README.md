@@ -28,7 +28,7 @@ The browser and Python engines use the same constrained model catalog. Their obj
 
 The static source is already under `site/dist`. To serve it with Python, use `python3 -m http.server 8765 --directory site/dist` and open `http://localhost:8765`. Rebuild the bundled demo WAVs and data with `python3 site/make_example.py`. The demo scores are illustrative and its audio is synthetic.
 
-The **Check MIDI ports** button reports devices the browser can see. For USB patch transfer options and the remaining work for automatic writing, see [Zoom USB patch transfer](docs/zoom-usb-patch-transfer.md).
+In Chrome or Edge on Windows, use **USB pedal → Read my Zoom** to see saved slots and transfer a selected candidate. The transfer supports the B1 FOUR series firmware 2.00. See [Zoom USB patch transfer](docs/zoom-usb-patch-transfer.md) for the controls and supported layout.
 
 ## Fit a pair
 
@@ -38,7 +38,7 @@ Export `clean.wav` and `processed.wav` from the same performance with consistent
 zoom-match fit clean.wav processed.wav --out match
 ```
 
-Open `match/settings.txt` and enter candidate 01 in Edit mode or Zoom Guitar Lab. Keep the listed effect order and bypass unused slots. Audition `preview-01.wav` against `reference.wav`. `patch.json` holds the winning settings and `report.json` holds the shortlist, scores, alignment and sample regions. `dry.wav` contains the aligned source. JSON patch files are this tool's format. Settings are entered manually on the pedal.
+Open `match/settings.txt` and enter candidate 01 in Edit mode or Zoom Guitar Lab. Keep the listed effect order and bypass unused slots. Audition `preview-01.wav` against `reference.wav`. `patch.json` holds the winning settings and `report.json` holds the shortlist, scores, alignment and sample regions. `dry.wav` contains the aligned source. JSON patch files are this tool's format. To transfer a CLI result over USB, open its report in the browser inspector and use the pedal panel.
 
 The default search tries bypass and selected models for each category, with the compressor first and EQ before either the drive or the amp. The paired cabinet occupies a fifth slot when applicable. Use `--no-cab` when you want to audition through your own cabinet. Candidates use only the categories you allowed, and a bypassed block can win. The B1 FOUR uses separate amp and cabinet effects and has five effect slots. [Zoom operation manual](https://zoomcorp.com/media/documents/E_B1FOUR.pdf) · [Zoom effects list](https://zoomcorp.com/media/documents/E_B1FOUR_FX-list.pdf)
 
@@ -86,7 +86,7 @@ zoom-match refine --patch ranked/patch.json --out refine-1
 | [Blind extraction of guitar effects](https://link.springer.com/article/10.1186/s13636-024-00330-0) | Demonstrates extracting guitar effects from processed audio under modeling assumptions. |
 | [Adversarial Guitar Amplifier Modelling With Unpaired Data](https://arxiv.org/abs/2211.00943) | Demonstrates that a convincing tone approximation from unpaired recordings is possible with a learned model. |
 | [Neural Amp Modeler](https://github.com/sdatkinson/neural-amp-modeler) | Learns an amp or pedal capture from paired recordings. The B1 FOUR workflow here needs settings for its built-in models. |
-| [zoom-zt2](https://github.com/mungewell/zoom-zt2) | Documents the related Zoom USB MIDI and patch formats. The project primarily documents G1 FOUR testing, so this tool uses manual entry and analog capture. |
+| [zoom-zt2](https://github.com/mungewell/zoom-zt2) | Documents the Zoom USB MIDI and PTCF formats used by the pedal panel. |
 
 ## Development handoff
 

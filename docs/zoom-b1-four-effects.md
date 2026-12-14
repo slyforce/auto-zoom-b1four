@@ -73,7 +73,7 @@ The matcher makes these choices when turning Zoom's printed ranges into search v
 
 - `160 Comp` Ratio is searched as integer values 1–10, though Zoom prints the range as 1.0–10.0.
 - Amp `Gain` is searched as integer values. This is a practical subset of the printed 0–100 (`AMPG SVT`) or 10–100 (`BMAN100`) range.
-- Amp `MID-F` is searched on the inferred rounded third-octave sequence `32, 40, 50, 63, 80, 100, 125, 160, 200, 250, 315, 400, 500, 630, 800, 1000, 1250, 1600, 2000, 2500, 3150, 4000, 5000, 6300` Hz. Zoom prints only `32–6.3k`, not the step list. This grid is an inference for representable search choices, not a quoted Zoom specification.
+- Amp `MID-F` uses the 32 positions in the B1 FOUR series firmware 2.00 amp models: `32, 40, 50, 63, 70, 80, 100, 120, 140, 150, 160, 180, 200, 220, 250, 300, 350, 400, 450, 500, 630, 800, 1000, 1200, 1600, 2000, 2500, 3000, 3600, 4000, 4500, 6300` Hz. Zoom's PDF lists the endpoints. Old reports still play at their saved frequency in the offline preview. USB transfer offers the nearest hardware position in the review if needed. [Firmware 2.00 effect data reference](https://github.com/shooking/ZoomPedalFun/tree/9e6f04ac608688d75c8a6717ffe36765cb3bbecb/B1XFour/DerivedData/2.00)
 
 Use `zoom-match models --json` for the current machine-readable snapshot of supported models, ranges, choices, and inferred defaults. The catalog is deliberately a subset of the pedal's effect list; an effect absent from the command is not currently offered by the matcher.
 

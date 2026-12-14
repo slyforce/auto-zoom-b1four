@@ -5,10 +5,9 @@ defaults are neutral/midpoint starting points because Zoom does not publish
 factory parameter defaults in that list. These algorithms are not Zoom firmware
 emulations; they are useful differentiable-by-ear building blocks for tone search.
 
-MID-F's official range is printed as 32–6.3k, without a step list. This module
-uses the standard rounded 1/3-octave sequence from 31.5 Hz through 6.3 kHz as an
-inferred set of dial positions. Integer slider values are an optimizer
-convenience for controls whose official lists give a numeric range only.
+MID-F's official range is printed as 32–6.3k. The search uses the 32 dial
+positions from the B1 FOUR series 2.00 amp models. Integer slider values
+remain a coarse search choice for some other controls.
 """
 
 from __future__ import annotations
@@ -28,9 +27,9 @@ def _p(lo: float, hi: float, default: float | str, *, values=None):
     return d
 
 
-_MID_F_VALUES = (32, 40, 50, 63, 80, 100, 125, 160, 200, 250, 315, 400,
-                 500, 630, 800, 1000, 1250, 1600, 2000, 2500, 3150, 4000,
-                 5000, 6300)
+_MID_F_VALUES = (32, 40, 50, 63, 70, 80, 100, 120, 140, 150, 160, 180,
+                 200, 220, 250, 300, 350, 400, 450, 500, 630, 800, 1000,
+                 1200, 1600, 2000, 2500, 3000, 3600, 4000, 4500, 6300)
 
 
 MODEL: dict[str, dict[str, dict[str, Any]]] = {
@@ -248,9 +247,8 @@ def render(audio: np.ndarray, sample_rate: int, patch: Sequence[Mapping[str, Any
                     raise ValueError(f"{model}.{key} must be one of {meta['values']}")
             else:
                 lo, hi = meta["range"]
-                if (not isinstance(value, (int, float, np.number)) or
-                        not lo <= float(value) <= hi or
-                        ("values" in meta and value not in meta["values"])):
+                # Keep audible previews of older reports with the prior MID-F grid.
+                if not isinstance(value, (int, float, np.number)) or not lo <= float(value) <= hi:
                     raise ValueError(f"{model}.{key} must be in [{lo}, {hi}]")
         if out.ndim == 1:
             out = _apply(category, model, params, out, sample_rate)

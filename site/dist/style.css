@@ -124,7 +124,7 @@ tr.is-selected { background: #242d23; }
 .fit-options { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: end; }
 #fit-form label { display: grid; gap: .3rem; min-width: 0; font-size: .875rem; font-weight: 650; }
 #fit-form label small { color: var(--muted); margin-left: .3rem; font-size: .85rem; font-weight: 400; }
-#fit-form input:not([type="checkbox"]), #fit-form select, .library-clip select {
+#fit-form input:not([type="checkbox"]), #fit-form select, .library-clip select, .library-clip input {
   font: inherit; color: var(--text); background: #131718; border: 1px solid var(--edge);
   border-radius: 5px; padding: .48rem .6rem; width: 100%; min-width: 0;
 }
@@ -150,6 +150,12 @@ progress { accent-color: var(--lime); }
 .library-clip { display: grid; gap: .3rem; }
 #library-player { width: 100%; }
 #library-status { margin-top: 0; }
+.pedal-controls { display: grid; gap: .65rem; padding: 0 1.1rem 1rem; }
+.pedal-controls p { margin: 0; font-size: .875rem; overflow-wrap: anywhere; }
+#pedal-slot-details, #pedal-status { color: var(--muted); }
+.pedal-review { border: 1px solid var(--edge); border-radius: 6px; padding: .7rem; display: grid; gap: .5rem; }
+.pedal-review .primary { justify-self: start; }
+button:disabled { cursor: default; opacity: .55; }
 #fit-time-help, #fit-status { color: var(--muted); font-size: .875rem; margin: .55rem 0 0; }
 .fit-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .55rem; margin-top: .75rem; }
 .fit-actions progress { width: min(12rem, 100%); }

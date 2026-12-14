@@ -7,7 +7,7 @@ function createZoomDSP(sampleRate) {
   const sr = Number(sampleRate);
   if (!Number.isFinite(sr) || sr <= 0) throw new RangeError("sampleRate must be positive");
 
-  const midF = [32,40,50,63,80,100,125,160,200,250,315,400,500,630,800,1000,1250,1600,2000,2500,3150,4000,5000,6300];
+  const midF = [32,40,50,63,70,80,100,120,140,150,160,180,200,220,250,300,350,400,450,500,630,800,1000,1200,1600,2000,2500,3000,3600,4000,4500,6300];
   const intRange = (lo, hi) => Array.from({length: hi - lo + 1}, (_, i) => lo + i);
   const range = (lo, hi, defaultValue, values) => {
     const p = {range: [lo, hi], default: defaultValue};
@@ -283,7 +283,8 @@ function createZoomDSP(sampleRate) {
       for (const [key, value] of Object.entries(params)) {
         const meta = allowed[key];
         if (!meta) throw new RangeError("Unknown parameter: " + step.model + "." + key);
-        if (meta.values && !meta.values.includes(value)) {
+        // Older reports may contain MID-F values from the previous search grid.
+        if (meta.values && key !== "MID-F" && !meta.values.includes(value)) {
           throw new RangeError(step.model + "." + key + " must be one of " + meta.values.join(", "));
         }
         if (meta.range && (typeof value !== "number" || !Number.isFinite(value) || value < meta.range[0] || value > meta.range[1])) {

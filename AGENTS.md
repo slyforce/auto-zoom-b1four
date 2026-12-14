@@ -11,3 +11,5 @@ User WAVs and generated improvement rounds live outside source files. A clean sa
 The browser fitter and inspector are a dependency-free static site in `site/dist`. The fitter runs `matcher-dsp.js`, `matcher-input.js`, and `matcher-search.js` in a browser worker. Keep the hardware controls synchronized with `zoom_match/models.py` and the inspector compatible with the manifests from fit, infer, rank and refine. The example generator in `site/make_example.py` creates only the bundled synthetic WAVs and illustrative data. User files stay browser-local. The MIDI port check only enumerates devices.
 
 The audition library is a local `di-library/` folder selected in the browser. Keep its audio outside the app bundle and version control.
+
+The USB pedal panel uses Windows Web MIDI and the PTCF v1 codec. Preserve destination review, original patch backup, and read-back verification for every slot write. See `docs/zoom-usb-patch-transfer.md` before changing the protocol or hardware model mapping.
