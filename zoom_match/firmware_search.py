@@ -6,6 +6,8 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import Callable
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from threading import Lock
 import numpy as np
 
 from .audio import align_audio, read_audio, write_audio
@@ -17,6 +19,7 @@ from .search import neighbors
 
 def fit_firmware(engine: FirmwareRenderer, dry: np.ndarray, target: np.ndarray,
                  base_patch: list[dict], out: Path, *, budget: int = 8,
+                 workers: int = 4,
                  shift_samples: int | None = None,
                  progress: Callable[[str, int, int, str], None] | None = None) -> dict:
     """Align two excerpts and render/score a bounded set of legal patch proposals.
@@ -27,6 +30,8 @@ def fit_firmware(engine: FirmwareRenderer, dry: np.ndarray, target: np.ndarray,
     """
     if not 1 <= budget <= 12:
         raise ValueError("candidate budget must be between 1 and 12")
+    if isinstance(workers, bool) or not isinstance(workers, int) or not 1 <= workers <= 4:
+        raise ValueError("render workers must be an integer from 1 to 4")
     if not isinstance(base_patch, list) or len(base_patch) > 5:
         raise ValueError("patch must contain at most five effects")
     for step in base_patch:
@@ -58,12 +63,16 @@ def fit_firmware(engine: FirmwareRenderer, dry: np.ndarray, target: np.ndarray,
     proposals = [base_patch]
     if budget > 1 and base_patch:
         proposals.extend(neighbors(base_patch, budget, seed=1)[1:budget])
-    results = []
     proposals = proposals[:budget]
-    for i, proposal in enumerate(proposals):
+    progress_lock = Lock()
+    completed = 0
+
+    def render_candidate(i: int, proposal: list[dict]) -> tuple[int, dict]:
+        nonlocal completed
         ident = f"fit-{i:02d}"
         if progress is not None:
-            progress("candidate-start", i, len(proposals), ident)
+            with progress_lock:
+                progress("candidate-start", completed, len(proposals), ident)
         patch, adjustments = canonical_patch(proposal)
         if not patch:
             raise ValueError("firmware fitting requires at least one effect")
@@ -78,13 +87,28 @@ def fit_firmware(engine: FirmwareRenderer, dry: np.ndarray, target: np.ndarray,
             raise ValueError(f"{ident}: renderer returned invalid duration or samples")
         patch_file = f"patch-{ident}.zptc"
         (out / patch_file).write_bytes(encode_patch(patch))
-        results.append({"id": ident, "patch": patch, "score": target_loss.score(audio),
-                        "candidate_kind": "base" if i == 0 else "control-neighbor",
-                        "firmware_file": wav.name, "patch_file": patch_file,
-                        "adjustments": adjustments,
-                        "firmware_render": {k: v for k, v in summary.items() if k != "output"}})
-        if progress is not None:
-            progress("candidate-complete", i + 1, len(proposals), ident)
+        result = {"id": ident, "patch": patch, "score": target_loss.score(audio),
+                  "candidate_kind": "base" if i == 0 else "control-neighbor",
+                  "firmware_file": wav.name, "patch_file": patch_file,
+                  "adjustments": adjustments,
+                  "firmware_render": {k: v for k, v in summary.items() if k != "output"}}
+        with progress_lock:
+            completed += 1
+            if progress is not None:
+                progress("candidate-complete", completed, len(proposals), ident)
+        return i, result
+
+    # Each Ziddle invocation gets its own patch and output paths. Share only the
+    # immutable input WAV, renderer configuration, and target feature cache.
+    indexed_results = []
+    with ThreadPoolExecutor(max_workers=min(workers, len(proposals)),
+                            thread_name_prefix="ziddle-render") as pool:
+        futures = [pool.submit(render_candidate, i, proposal)
+                   for i, proposal in enumerate(proposals)]
+        for future in as_completed(futures):
+            indexed_results.append(future.result())
+    indexed_results.sort(key=lambda item: item[0])
+    results = [item[1] for item in indexed_results]
     results.sort(key=lambda c: c["score"])
     return {"backend": "firmware-emulator", "sample_rate": DEVICE_RATE,
             "alignment_lag_samples": lag,

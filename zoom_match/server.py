@@ -9,7 +9,7 @@ from __future__ import annotations
 import argparse
 import base64
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import json
 import math
 import mimetypes
@@ -215,6 +215,7 @@ class FitJob:
     total: int | None = None
     candidate: str | None = None
     render_status: str | None = None
+    active_candidates: set[str] = field(default_factory=set)
     report: dict | None = None
     audio: dict[str, Path] | None = None
 
@@ -301,14 +302,22 @@ class FitService:
             budget = payload.get("budget", 2)
             if isinstance(budget, bool) or not isinstance(budget, int) or not 1 <= budget <= 12:
                 raise ValueError("budget must be an integer from 1 to 12.")
+            workers = payload.get("workers", 4)
+            if isinstance(workers, bool) or not isinstance(workers, int) or not 1 <= workers <= 4:
+                raise ValueError("workers must be an integer from 1 to 4.")
             with self.lock: job.progress, job.total = 0, budget
             def report_progress(event: str, done: int, total: int, candidate: str) -> None:
                 with self.lock:
                     job.progress, job.total, job.candidate = done, total, candidate
                     job.render_status = event
+                    if event == "candidate-start":
+                        job.active_candidates.add(candidate)
+                    elif event == "candidate-complete":
+                        job.active_candidates.discard(candidate)
                     job.message = (f"Rendering {candidate} through Ziddle firmware…" if event == "candidate-start"
                                    else f"Finished rendering {candidate}.")
-            job.report = fit_firmware(self.renderer, dry, reference, base_patch, Path(job.directory.name), budget=budget, progress=report_progress)
+            job.report = fit_firmware(self.renderer, dry, reference, base_patch, Path(job.directory.name), budget=budget, workers=workers, progress=report_progress)
+            job.report["render_workers"] = min(workers, budget)
             job.report["input_mode"] = input_mode
             if di is None:
                 job.report["assumptions"] = ["Target-only input uses a synthetic generic bass DI inferred from target pitch and note timing.", "The original performance DI, pickup, articulation, and source dynamics cannot be recovered; results depend on this generic hypothesis."]
@@ -320,6 +329,7 @@ class FitService:
         except Exception as exc:
             with self.lock:
                 job.status, job.message = "error", str(exc)[:500]
+                job.active_candidates.clear()
         finally:
             target.unlink(missing_ok=True); di.unlink(missing_ok=True)
 
@@ -336,6 +346,7 @@ class FitService:
                 if job.total is not None: out["total"] = job.total
                 if job.candidate is not None: out["candidate"] = job.candidate
                 if job.render_status is not None: out["render_status"] = job.render_status
+                out["active_candidates"] = sorted(job.active_candidates)
                 return out
         # Result WAVs can total tens of megabytes. Read and encode them after
         # releasing the service lock so uploads and job polling remain responsive.

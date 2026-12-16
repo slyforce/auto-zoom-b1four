@@ -50,15 +50,15 @@
     const target=byId("fit-target").files[0], di=byId("fit-di").files[0]; if(!target)return;
     const maxBytes=20*1024*1024;
     if(target.size>maxBytes||(di&&di.size>maxBytes)){status.textContent="Each audio file must be 20 MiB or smaller.";return;}
-    const start=Number(byId("fit-start").value), duration=Number(byId("fit-duration").value), budget=Number(byId("fit-budget").value);
-    if(!Number.isFinite(start)||start<0||!Number.isFinite(duration)||duration<0.5||duration>8||!Number.isInteger(budget)||budget<1||budget>12){status.textContent="Use a valid start, duration up to 8 seconds, and budget from 1 to 12.";return;}
+    const start=Number(byId("fit-start").value), duration=Number(byId("fit-duration").value), budget=Number(byId("fit-budget").value), workers=Number(byId("fit-workers").value);
+    if(!Number.isFinite(start)||start<0||!Number.isFinite(duration)||duration<0.5||duration>8||!Number.isInteger(budget)||budget<1||budget>12||![1,2,4].includes(workers)){status.textContent="Use a valid start, duration up to 8 seconds, budget from 1 to 12, and 1, 2, or 4 render workers.";return;}
     const chainError=validChain();if(chainError){status.textContent=chainError;return;}
     controller=new AbortController();const signal=controller.signal;byId("fit-cancel").hidden=false;update();
     try{
       progress.hidden=true;progress.removeAttribute("value");status.textContent="Checking local Ziddle service…";
       await json(await fetch("/api/health",{signal}));
       status.textContent="Preparing audio and submitting firmware search…";
-      const payload={target_base64:await b64(target),target_filename:target.name,start_seconds:start,duration_seconds:duration,budget,chain:slots.map(s=>({category:s.cat.value,model:s.mod.value}))};
+      const payload={target_base64:await b64(target),target_filename:target.name,start_seconds:start,duration_seconds:duration,budget,workers,chain:slots.map(s=>({category:s.cat.value,model:s.mod.value}))};
       if(di){payload.di_base64=await b64(di);payload.di_filename=di.name;}
       else payload.generic_style=byId("fit-style").value;
       const job=await json(await fetch("/api/fit",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload),signal}));
@@ -67,7 +67,8 @@
         const state=await json(await fetch("/api/fit?job_id="+encodeURIComponent(job.job_id),{signal}));
         if(state.progress!=null&&state.total!=null){progress.max=state.total;progress.hidden=false;if(state.render_status==="candidate-start")progress.removeAttribute("value");else progress.value=state.progress;}
         if(state.status==="error")throw Error(state.message||"Firmware fit failed.");
-        status.textContent=state.render_status==="candidate-start"?`Rendering ${state.candidate} with Ziddle firmware… ${state.progress} of ${state.total} complete.`:state.progress!=null&&state.total!=null?`Ziddle firmware search ${state.progress} of ${state.total} complete.`:state.message||"Ziddle firmware search running…";
+        const active=Array.isArray(state.active_candidates)?state.active_candidates:[];
+        status.textContent=active.length?`Rendering ${active.join(", ")} with Ziddle firmware… ${state.progress} of ${state.total} complete (${workers} in parallel).`:state.progress!=null&&state.total!=null?`Ziddle firmware search ${state.progress} of ${state.total} complete (${workers} in parallel).`:state.message||"Ziddle firmware search running…";
         if(state.status==="complete"||state.status==="done")break;
       }
       status.textContent="Loading firmware report…";
