@@ -6,12 +6,10 @@
   <meta name="description" content="Inspect, listen to and compare Zoom B1 FOUR tone matching results.">
   <title>Bass Match Lab</title>
   <link rel="stylesheet" href="style.css">
-  <script defer src="example.js"></script>
+  <script defer src="pedal-settings.js"></script>
+  <script defer src="audio-utils.js"></script>
   <script defer src="app.js"></script>
-  <script defer src="matcher-dsp.js"></script>
-  <script defer src="matcher-input.js"></script>
-  <script defer src="matcher-search.js"></script>
-  <script defer src="fit-ui.js"></script>
+  <script defer src="capture-ui.js"></script>
   <script defer src="di-library.js"></script>
   <script defer src="pedal-catalog.js"></script>
   <script defer src="pedal-codec.js"></script>
@@ -20,7 +18,7 @@
 <body>
   <header class="masthead">
     <a class="brand" href="#top"><span class="meter" aria-hidden="true"><i></i><i></i><i></i><i></i></span> Bass Match Lab</a>
-    <nav aria-label="Page sections"><a href="#fit">Fit a clip</a><a href="#inspector">Inspector</a><a href="#pedal">Pedal</a></nav>
+    <nav aria-label="Page sections"><a href="#fit">Fit a clip</a><a href="#measure">Measure</a><a href="#inspector">Inspector</a><a href="#pedal">Pedal</a></nav>
     <span class="device">ZOOM B1 FOUR</span>
   </header>
 
@@ -29,11 +27,10 @@
       <div>
         <p class="eyebrow">Bass tone matching</p>
         <h1 id="title">Match inspector</h1>
-        <p class="subtitle">Hear the reference and the match side by side. Inspect the score, signal chain and settings behind each candidate.</p>
+        <p class="subtitle">Compare a reference with recordings from your Zoom. Use firmware renders or pedal recordings to audition settings.</p>
       </div>
       <div class="import">
         <label class="primary file-action">Open report &amp; WAVs<input id="files" type="file" accept=".json,.wav,application/json,audio/wav" multiple></label>
-        <button id="reset" type="button" class="quiet" hidden>Return to demo</button>
         <p id="file-status" role="status">Select <code>report.json</code> and its WAVs together. Files stay in this browser.</p>
       </div>
     </section>
@@ -41,48 +38,44 @@
     <section class="panel fit-panel" id="fit" aria-labelledby="fit-heading">
       <div class="panel-heading">
         <div>
-          <h2 id="fit-heading">Fit a bass clip</h2>
-          <p>Use an isolated bass track. Add the same take as a clean DI if you have it.</p>
+          <h2 id="fit-heading">Propose settings offline</h2>
+          <p>Firmware backed fitting is unavailable until a bounded Ziddle search endpoint is ready. Use the local Ziddle renderer below for one selected patch, or compare recordings captured from your pedal.</p>
         </div>
       </div>
-      <form id="fit-form">
-        <div class="fit-files">
-          <label>Processed bass<input id="fit-target" type="file" accept="audio/*,.wav,.mp3,.flac,.m4a,.ogg,.aif,.aiff" required></label>
-          <label><span>Clean DI <small>Optional</small></span><input id="fit-di" type="file" accept="audio/*,.wav,.mp3,.flac,.m4a,.ogg,.aif,.aiff"></label>
+      <p class="fit-status" id="fit-status" role="status" aria-live="polite">Browser-side surrogate fitting has been removed. Firmware-backed fitting will be enabled when the bounded Ziddle search endpoint is ready.</p>
+    </section>
+
+    <section class="panel fit-panel" id="measure" aria-labelledby="measure-heading">
+      <div class="panel-heading">
+        <div>
+          <h2 id="measure-heading">Compare recordings from your Zoom</h2>
+          <p>Score the sound from the pedal’s analog output against the reference.</p>
         </div>
-        <div class="fit-options">
-          <label>Start time<input id="fit-start" type="text" inputmode="decimal" placeholder="0:00" aria-describedby="fit-time-help"></label>
-          <label>End time<input id="fit-end" type="text" inputmode="decimal" placeholder="Auto" aria-describedby="fit-time-help"></label>
-          <label>Assumed technique<select id="fit-style"><option value="finger">Fingerstyle</option><option value="pick">Picked</option></select></label>
-        </div>
-        <p id="fit-time-help">Enter seconds or mm:ss. Blank fields use up to 30 seconds from the start. Timestamps apply to both files.</p>
-        <details class="fit-assumptions">
-          <summary>Search assumptions <span id="fit-chain-summary"></span></summary>
-          <div class="fit-options fit-order-options">
-            <label>Effect order<select id="fit-order">
-              <option value="eq-before-amp">Compressor → Overdrive → EQ → Amp → Cabinet</option>
-              <option value="eq-before-drive">Compressor → EQ → Overdrive → Amp → Cabinet</option>
-              <option value="eq-after-amp">Compressor → Overdrive → Amp → EQ → Cabinet</option>
-            </select></label>
-            <label>Search effort<select id="fit-effort"><option value="400">Standard</option><option value="1200">Thorough</option></select></label>
-          </div>
-          <div id="fit-stages"></div>
-          <p>Required blocks stay in the patch. Optional blocks can be skipped. A cabinet plays after its amp.</p>
-        </details>
+      </div>
+      <details class="fit-assumptions">
+        <summary>Recording setup</summary>
+        <ol>
+          <li>Play the same clean bass take for every patch through an interface and reamp box into the Zoom’s <strong>INPUT</strong>. Connect the Zoom’s <strong>OUTPUT</strong> to the interface’s line input. USB controls patch settings. AUX IN bypasses the effects.</li>
+          <li>Use the notes and timing of the reference. If you have only the target track, record a clean take of that phrase on your bass first. A different riff can help you audition sound by ear.</li>
+          <li>Keep the interface gains and Zoom global EQ fixed. Record each pass as a PCM WAV with up to 2 seconds of lead-in. Leave headroom and use the same playback start each time.</li>
+        </ol>
+      </details>
+      <form id="capture-form">
+        <label>Pedal recordings <input id="capture-files" type="file" accept=".wav,audio/wav" multiple required></label>
+        <p id="capture-filenames"></p>
+        <label class="capture-confirm"><input id="capture-confirm" type="checkbox" required> These are recordings of the same clean performance reamped through the Zoom, playing the reference’s notes and timing.</label>
         <div class="fit-actions">
-          <button type="submit" class="primary" id="fit-submit">Find Zoom settings</button>
-          <button type="button" class="quiet" id="fit-cancel" hidden>Cancel</button>
-          <button type="button" class="quiet" id="fit-export" hidden>Download results</button>
-          <progress id="fit-progress" max="100" value="0" aria-label="Fit progress" hidden></progress>
-          <p id="fit-status" role="status" aria-live="polite"></p>
+          <button type="submit" class="primary" id="capture-rank" disabled>Compare captures</button>
+          <button type="button" class="quiet" id="capture-export" hidden>Download measured round</button>
+          <p id="capture-status" role="status"></p>
         </div>
       </form>
     </section>
 
     <section id="inspector" aria-label="Match data">
       <div class="run-strip">
-        <div><span class="run-label"><i></i><span id="run-kind">Example session</span></span><strong id="run-name">Fingerstyle bass</strong></div>
-        <p id="run-note">Synthetic audio and illustrative scores. Open a matcher report to inspect your own run.</p>
+        <div><span class="run-label"><i></i><span id="run-kind">No report loaded</span></span><strong id="run-name">Import a report</strong></div>
+        <p id="run-note">Select report.json and its WAVs to inspect a run.</p>
       </div>
       <div class="workspace">
         <div class="left-column">
@@ -93,12 +86,14 @@
             </div>
             <div class="transport">
               <button id="play" class="play" type="button" aria-label="Play"><span id="play-icon" aria-hidden="true">▶</span></button>
+              <label class="audio-volume">Playback volume <input id="audio-volume" type="range" min="0" max="100" value="100" aria-label="Playback volume"></label>
               <div id="audio-tabs" class="track-options" role="group" aria-label="Audio source"></div>
               <output id="clock" class="mono">0:00.0</output>
             </div>
             <div id="tracks"></div>
             <div class="timeline" id="timeline" aria-hidden="true"></div>
             <p class="audio-help" id="audio-help"></p>
+            <a class="audio-help" id="firmware-auditions" hidden>Hear the demo patch on other clean DIs</a>
           </section>
           <section class="panel" aria-labelledby="rank-heading">
             <div class="panel-heading">
@@ -113,7 +108,7 @@
           </section>
           <section class="panel library-panel" aria-labelledby="library-title">
             <div class="panel-heading">
-              <div><h2 id="library-title">Clean DI library</h2><p>Play the selected patch on any clip in your local folder.</p></div>
+              <div><h2 id="library-title">Clean DI library</h2><p>Audition a clean clip and render the selected patch with B1 FOUR firmware through the local Ziddle service.</p></div>
             </div>
             <div class="library-controls">
               <div class="library-actions">
@@ -121,9 +116,13 @@
                 <label class="quiet file-action">Open audio files<input id="library-files" type="file" accept="audio/*,.wav,.mp3,.flac,.m4a,.ogg,.aif,.aiff" multiple></label>
               </div>
               <label class="library-clip" for="library-clip">Clean clip <select id="library-clip" disabled><option>Open a DI folder first</option></select></label>
+              <div class="library-actions">
+                <label class="library-clip">Start (seconds)<input id="library-start" type="number" min="0" step="0.1" value="0"></label>
+                <label class="library-clip">Short excerpt duration (seconds, up to 8)<input id="library-duration" type="number" min="0.1" max="8" step="0.1" value="3"></label>
+              </div>
               <div class="track-options" role="group" aria-label="Library playback source">
-                <button id="library-dry" type="button" aria-pressed="false" disabled>Clean</button>
-                <button id="library-wet" type="button" aria-pressed="true" disabled>With selected patch</button>
+                <button id="library-dry" type="button" aria-pressed="true" disabled>Clean</button>
+                <button id="library-wet" type="button" aria-pressed="false" disabled>Firmware render</button>
               </div>
               <audio id="library-player" controls preload="metadata" aria-label="Library clip playback" hidden></audio>
               <p id="library-status" role="status">Choose the <code>di-library</code> folder, or pick your own audio files.</p>
@@ -135,7 +134,10 @@
           <section class="panel rack-panel">
             <div class="panel-heading">
               <div><h2>Patch <span id="patch-id"></span></h2><p>Enter the blocks in pedal slot order.</p></div>
-              <button id="download" type="button" class="quiet compact">Save JSON</button>
+              <div class="library-actions">
+                <button id="download" type="button" class="quiet compact">Save JSON</button>
+                <button id="download-zptc" type="button" class="quiet compact" hidden>Save Zoom patch</button>
+              </div>
             </div>
             <ol id="rack"></ol>
           </section>
@@ -146,7 +148,7 @@
           </section>
           <section class="panel" id="pedal" aria-labelledby="pedal-title">
             <div class="panel-heading">
-              <div><h2 id="pedal-title">USB pedal</h2><p>Read your saved patches or send the selected setup to a slot.</p></div>
+              <div><h2 id="pedal-title">USB pedal</h2><p>Read saved patches or transfer settings. Read-back checks the stored controls.</p></div>
             </div>
             <div class="pedal-controls">
               <div class="library-actions">
@@ -180,7 +182,7 @@
       <h2 id="method-title">How the match works</h2>
       <div class="method-grid">
         <article><h3>Align or estimate the input</h3><p>For a same-take DI, the matcher lines up the note envelopes and refines the shift by matching the waveform. With only a wet track, it estimates pitch from repeating waveform cycles and synthesizes a clean pluck for the detected notes. Fingerstyle and pickstyle use different harmonic profiles.</p></article>
-        <article><h3>Render legal pedal settings</h3><p>It tries a subset of documented Zoom models and bypass options. The offline models approximate compression with an envelope follower, drive with soft clipping, EQ with filters, and amp and cab with saturation and frequency shaping.</p></article>
+        <article><h3>Propose pedal settings</h3><p>Firmware backed fitting is disabled until a bounded Ziddle search endpoint is available. The local renderer auditions one selected patch through the Zoom firmware.</p></article>
         <article><h3>Score the sound</h3><p>Short and long spectral windows compare harmonics and note attacks. An RMS envelope compares loudness through time. The score keeps absolute gain and adds a small clipping penalty. With a synthetic DI, the score allows more timing variation.</p></article>
         <article><h3>Refine and measure</h3><p>Each chain gets a starting evaluation. The search tries more settings on the promising chains, then reports scores on a separate passage when the clip has enough active material. Reamping the same DI lets you rank the candidates using the physical pedal.</p></article>
       </div>

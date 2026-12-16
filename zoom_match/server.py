@@ -1,0 +1,402 @@
+"""Loopback-only Ziddle render API for the browser audition UI.
+
+Run with ``python -m zoom_match.server`` after installing the local Ziddle
+runtime with ``python3 scripts/setup-ziddle.py``.
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+import json
+import math
+import mimetypes
+import secrets
+import soundfile as sf
+from pathlib import Path
+from threading import Lock
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import tempfile
+from urllib.parse import parse_qs, unquote, urlparse
+
+from .audio import write_audio
+from .firmware import DEVICE_RATE, FirmwareRenderer, canonical_patch, encode_patch
+from scipy.signal import resample_poly
+
+
+ROOT = Path(__file__).resolve().parents[1]
+SITE_ROOT = (ROOT / "site" / "dist").resolve()
+RUNS_ROOT = (ROOT / "dist").resolve()
+DEFAULT_ZIDDLE = ROOT / ".local-ziddle" / "ziddle"
+DEFAULT_FIRMWARE = ROOT / ".local-ziddle" / "B1_FOUR_v2.00_Win_E.zip"
+DEFAULT_EFFECTS = ROOT / ".local-ziddle" / "stock-b1-four"
+MAX_BODY_BYTES = 28 * 1024 * 1024
+MAX_AUDIO_BYTES = 20 * 1024 * 1024
+MAX_AUDIO_SECONDS = 8.0
+MAX_JOBS = 3
+RESULT_TTL_SECONDS = 15 * 60
+SUPPORTED_SUFFIXES = {".wav", ".mp3", ".flac", ".ogg", ".aif", ".aiff"}
+
+
+@dataclass
+class RenderJob:
+    identifier: str
+    directory: tempfile.TemporaryDirectory
+    input_path: Path
+    patch_path: Path
+    output_path: Path
+    created: float
+    start_seconds: float
+    duration_seconds: float
+    status: str = "queued"
+    message: str = "Waiting for the Ziddle renderer."
+    summary: dict | None = None
+
+
+class RenderService:
+    def __init__(self, renderer: FirmwareRenderer):
+        self.renderer = renderer
+        self.jobs: dict[str, RenderJob] = {}
+        self.lock = Lock()
+        self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="ziddle-render")
+
+    def close(self) -> None:
+        self.executor.shutdown(wait=True, cancel_futures=True)
+        with self.lock:
+            for job in self.jobs.values():
+                job.directory.cleanup()
+            self.jobs.clear()
+
+    def _expire_results(self) -> None:
+        now = time.monotonic()
+        expired = [
+            key for key, job in self.jobs.items()
+            if job.status in {"done", "error"} and now - job.created > RESULT_TTL_SECONDS
+        ]
+        for key in expired:
+            self.jobs.pop(key).directory.cleanup()
+
+    def enqueue(
+        self,
+        filename: str,
+        audio: bytes,
+        patch: list[dict],
+        start_seconds: float | None = None,
+        duration_seconds: float | None = None,
+    ) -> str:
+        if not audio or len(audio) > MAX_AUDIO_BYTES:
+            raise ValueError(f"Audio must be between 1 byte and {MAX_AUDIO_BYTES // (1024 * 1024)} MB.")
+        suffix = Path(filename).suffix.lower()
+        if suffix not in SUPPORTED_SUFFIXES:
+            raise ValueError("Send a WAV, MP3, FLAC, OGG, AIFF, or AIF clip.")
+        if any(not isinstance(step, dict) for step in patch):
+            raise ValueError("Every patch effect must be an object.")
+        try:
+            canonical, _ = canonical_patch(patch)
+        except (KeyError, TypeError, IndexError) as exc:
+            raise ValueError("Patch contains an unsupported B1 FOUR effect or setting.") from exc
+        if len(canonical) > 5:
+            raise ValueError("A B1 FOUR patch can contain at most five effects.")
+        try:
+            patch_bytes = encode_patch(canonical, for_renderer=True)
+        except (KeyError, TypeError, IndexError) as exc:
+            raise ValueError("Patch contains an unsupported B1 FOUR effect or setting.") from exc
+
+        with self.lock:
+            self._expire_results()
+            if len(self.jobs) >= MAX_JOBS:
+                raise RuntimeError("The local render queue is full. Retrieve or wait for an existing render.")
+            directory = tempfile.TemporaryDirectory(prefix="zoom-b1-four-render-")
+            work = Path(directory.name)
+            input_path = work / ("input" + suffix)
+            patch_path = work / "patch.zptc"
+            output_path = work / "render.wav"
+            input_path.write_bytes(audio)
+            patch_path.write_bytes(patch_bytes)
+            try:
+                info = sf.info(input_path)
+            except (RuntimeError, ValueError) as exc:
+                directory.cleanup()
+                raise ValueError("The local renderer could not decode this audio. Try WAV, MP3, or FLAC.") from exc
+            if info.frames <= 0 or info.samplerate <= 0:
+                directory.cleanup()
+                raise ValueError("The selected clip is empty or has an invalid sample rate.")
+            source_duration = info.frames / info.samplerate
+            start = 0.0 if start_seconds is None else float(start_seconds)
+            if not math.isfinite(start) or start < 0 or start >= source_duration:
+                directory.cleanup()
+                raise ValueError(f"start_seconds must be between 0 and {source_duration:.3f} seconds.")
+            remaining = source_duration - start
+            duration = min(MAX_AUDIO_SECONDS, remaining) if duration_seconds is None else float(duration_seconds)
+            if not math.isfinite(duration) or duration <= 0 or duration > MAX_AUDIO_SECONDS:
+                directory.cleanup()
+                raise ValueError(f"duration_seconds must be greater than 0 and at most {MAX_AUDIO_SECONDS:g} seconds.")
+            if start + duration > source_duration + 1e-6:
+                directory.cleanup()
+                raise ValueError("The selected excerpt ends after the source audio.")
+
+            identifier = secrets.token_urlsafe(18)
+            job = RenderJob(
+                identifier, directory, input_path, patch_path, output_path, time.monotonic(), start, duration
+            )
+            self.jobs[identifier] = job
+            self.executor.submit(self._render, job)
+            return identifier
+
+    def _render(self, job: RenderJob) -> None:
+        with self.lock:
+            if job.identifier not in self.jobs:
+                job.directory.cleanup()
+                return
+            job.status = "running"
+            job.message = "Rendering with Zoom B1 FOUR firmware in Ziddle."
+        try:
+            dry = _read_excerpt(job.input_path, job.start_seconds, job.duration_seconds)
+            if not len(dry):
+                raise ValueError("The selected audio contains no decoded samples.")
+            dry_path = job.input_path.with_name("dry.wav")
+            write_audio(dry_path, dry, DEVICE_RATE)
+            summary = self.renderer.render_file(job.patch_path, dry_path, job.output_path)
+            job.input_path.unlink(missing_ok=True)
+            dry_path.unlink(missing_ok=True)
+            job.patch_path.unlink(missing_ok=True)
+            with self.lock:
+                job.summary = summary
+                job.status = "done"
+                job.message = "Firmware render complete."
+        except Exception as exc:  # noqa: BLE001 - publish renderer failures to the local UI.
+            job.input_path.unlink(missing_ok=True)
+            job.patch_path.unlink(missing_ok=True)
+            job.input_path.with_name("dry.wav").unlink(missing_ok=True)
+            with self.lock:
+                job.status = "error"
+                job.message = str(exc)[:500]
+
+    def status(self, identifier: str) -> dict:
+        with self.lock:
+            self._expire_results()
+            job = self.jobs.get(identifier)
+            if not job:
+                raise KeyError("Render job expired or does not exist.")
+            result = {"status": job.status, "message": job.message}
+            if job.summary is not None:
+                result["summary"] = job.summary
+            return result
+
+    def take_audio(self, identifier: str) -> bytes:
+        with self.lock:
+            self._expire_results()
+            job = self.jobs.get(identifier)
+            if not job:
+                raise KeyError("Render job expired or does not exist.")
+            if job.status != "done":
+                raise RuntimeError("Firmware render is not complete.")
+            try:
+                audio = job.output_path.read_bytes()
+            except OSError as exc:
+                raise KeyError("Firmware output is no longer available.") from exc
+            self.jobs.pop(identifier)
+            job.directory.cleanup()
+            return audio
+
+
+def _read_excerpt(path: Path, start_seconds: float, duration_seconds: float) -> "np.ndarray":
+    """Decode only a padded source interval, resample it, then trim to the selection."""
+    with sf.SoundFile(path) as source:
+        source_rate = int(source.samplerate)
+        first = int(round(start_seconds * source_rate))
+        last = min(len(source), int(round((start_seconds + duration_seconds) * source_rate)))
+        # A small pad lets the resampler settle around the crop boundaries. The
+        # returned signal is then cut at the requested time in device-rate frames.
+        pad = max(1, int(round(0.05 * source_rate)))
+        read_first = max(0, first - pad)
+        read_last = min(len(source), last + pad)
+        source.seek(read_first)
+        audio = source.read(read_last - read_first, dtype="float32", always_2d=True)
+    if not len(audio):
+        return audio.reshape(-1)
+    mono = audio.mean(axis=1, dtype="float32")
+    if source_rate != DEVICE_RATE:
+        factor = math.gcd(source_rate, DEVICE_RATE)
+        mono = resample_poly(mono, DEVICE_RATE // factor, source_rate // factor).astype("float32")
+    offset = int(round((first - read_first) * DEVICE_RATE / source_rate))
+    count = int(round(duration_seconds * DEVICE_RATE))
+    return mono[offset:offset + count].copy()
+
+class RenderRequestHandler(BaseHTTPRequestHandler):
+    server_version = "ZoomB1FourLocal/1"
+    protocol_version = "HTTP/1.1"
+
+    @property
+    def service(self) -> RenderService:
+        return self.server.render_service  # type: ignore[attr-defined]
+
+    def _same_origin(self) -> bool:
+        expected_host = f"127.0.0.1:{self.server.server_port}"
+        if self.headers.get("Host", "").lower() != expected_host:
+            return False
+        origin = self.headers.get("Origin")
+        return origin is None or origin == f"http://{expected_host}"
+
+    def _send(self, code: int, body: bytes, content_type: str) -> None:
+        self.send_response(code)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _json(self, code: int, payload: dict) -> None:
+        self._send(code, json.dumps(payload, separators=(",", ":")).encode(), "application/json; charset=utf-8")
+
+    def _static_file(self, head_only: bool = False) -> None:
+        raw_path = unquote(urlparse(self.path).path)
+        if "\x00" in raw_path or "\\" in raw_path:
+            self._json(404, {"error": "File not found."})
+            return
+        relative = raw_path.lstrip("/") or "index.html"
+        target = (SITE_ROOT / relative).resolve()
+        if not any(target == root or root in target.parents for root in (SITE_ROOT, RUNS_ROOT)):
+            self._json(404, {"error": "File not found."})
+            return
+        if target.is_dir():
+            target = target / "index.html"
+        if not target.is_file():
+            self._json(404, {"error": "File not found."})
+            return
+        try:
+            body = target.read_bytes()
+        except OSError:
+            self._json(404, {"error": "File not found."})
+            return
+        media_type = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
+        if target.suffix == ".js":
+            media_type = "text/javascript"
+        if head_only:
+            self.send_response(200)
+            self.send_header("Content-Type", media_type)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.end_headers()
+        else:
+            self._send(200, body, media_type)
+
+    def _reject_untrusted(self) -> bool:
+        if self._same_origin():
+            return False
+        self._json(403, {"error": "Requests must use this 127.0.0.1 service origin."})
+        return True
+
+    def do_GET(self) -> None:  # noqa: N802 - standard library handler API.
+        parsed = urlparse(self.path)
+        if self._reject_untrusted():
+            return
+        if parsed.path == "/api/health":
+            self._json(200, {"ok": True, "engine": "ziddle"})
+            return
+        if parsed.path != "/api/render":
+            self._static_file()
+            return
+        query = parse_qs(parsed.query)
+        identifier = query.get("job_id", [""])[0]
+        if not identifier or len(identifier) > 80:
+            self._json(400, {"error": "A valid job_id is required."})
+            return
+        try:
+            if query.get("audio", [""])[0] == "1":
+                audio = self.service.take_audio(identifier)
+                self._send(200, audio, "audio/wav")
+            else:
+                self._json(200, self.service.status(identifier))
+        except KeyError as exc:
+            self._json(404, {"error": str(exc)})
+        except RuntimeError as exc:
+            self._json(409, {"error": str(exc)})
+
+    def do_HEAD(self) -> None:  # noqa: N802 - standard library handler API.
+        if self._reject_untrusted():
+            return
+        if urlparse(self.path).path.startswith("/api/"):
+            self._json(404, {"error": "Unknown local API route."})
+            return
+        self._static_file(head_only=True)
+
+    def do_POST(self) -> None:  # noqa: N802 - standard library handler API.
+        if self._reject_untrusted():
+            return
+        if urlparse(self.path).path != "/api/render":
+            self._json(404, {"error": "Unknown local API route."})
+            return
+        try:
+            content_length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            content_length = 0
+        if content_length <= 0 or content_length > MAX_BODY_BYTES:
+            self._json(413, {"error": "Request body is empty or exceeds the local render size limit."})
+            return
+        if self.headers.get_content_type() != "application/json":
+            self._json(415, {"error": "Send a JSON request."})
+            return
+        try:
+            payload = json.loads(self.rfile.read(content_length))
+            if not isinstance(payload, dict):
+                raise ValueError("Request must be a JSON object.")
+            filename = payload.get("filename")
+            audio_encoded = payload.get("audio_base64")
+            patch = payload.get("patch")
+            if not isinstance(filename, str) or not isinstance(audio_encoded, str):
+                raise ValueError("filename and audio_base64 are required.")
+            if not isinstance(patch, list) or len(patch) > 5:
+                raise ValueError("patch must be an ordered list of at most five B1 FOUR effects.")
+            if len(audio_encoded) > ((MAX_AUDIO_BYTES + 2) // 3) * 4:
+                raise ValueError("Encoded audio exceeds the local render size limit.")
+            audio = base64.b64decode(audio_encoded, validate=True)
+            start_seconds = payload.get("start_seconds")
+            duration_seconds = payload.get("duration_seconds")
+            for name, value in (("start_seconds", start_seconds), ("duration_seconds", duration_seconds)):
+                if value is not None and (isinstance(value, bool) or not isinstance(value, (int, float))):
+                    raise ValueError(f"{name} must be a number.")
+            identifier = self.service.enqueue(filename, audio, patch, start_seconds, duration_seconds)
+            self._json(202, {"job_id": identifier})
+        except (json.JSONDecodeError, UnicodeDecodeError, base64.binascii.Error, ValueError) as exc:
+            self._json(400, {"error": str(exc)[:500]})
+        except RuntimeError as exc:
+            self._json(503, {"error": str(exc)[:500]})
+
+    def log_message(self, fmt: str, *args) -> None:
+        # Do not log request bodies, source filenames, or user audio metadata.
+        print(f"[local-ziddle] {self.address_string()} {fmt % args}")
+
+
+def build_server(port: int = 8765) -> ThreadingHTTPServer:
+    if not 0 <= port <= 65535:
+        raise ValueError("Port must be between 0 and 65535.")
+    renderer = FirmwareRenderer(DEFAULT_ZIDDLE, DEFAULT_FIRMWARE, DEFAULT_EFFECTS)
+    server = ThreadingHTTPServer(("127.0.0.1", port), RenderRequestHandler)
+    server.daemon_threads = True
+    server.render_service = RenderService(renderer)  # type: ignore[attr-defined]
+    return server
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description="Run the loopback-only Ziddle render API.")
+    parser.add_argument("--port", type=int, default=8765, help="loopback port (default: 8765)")
+    args = parser.parse_args(argv)
+    server = build_server(args.port)
+    print(f"Ziddle render API listening on http://127.0.0.1:{server.server_port}/")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\nStopping the local Ziddle render API.")
+    finally:
+        server.render_service.close()  # type: ignore[attr-defined]
+        server.server_close()
+
+
+if __name__ == "__main__":
+    main()

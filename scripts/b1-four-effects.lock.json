@@ -1,0 +1,92 @@
+[
+  {
+    "type": "0x02800051",
+    "fileName": "BA_GEQ1U.zip",
+    "version": "1.00",
+    "source": "https://www.zoom.co.jp/archive/ZDLM/ZDLF3/BA_GEQ1U.zip",
+    "files": {
+      "BA_GEQ1U.ZD2": "7e51c764b62830d729e429eb718c0dfe92b5c9dc00c8cf33be86171569d6da2d"
+    }
+  },
+  {
+    "type": "0x04800011",
+    "fileName": "SVT_1U.zip",
+    "version": "1.00",
+    "source": "https://www.zoom.co.jp/archive/ZDLM/ZDLF3/SVT_1U.zip",
+    "files": {
+      "SVT_1U.ZD2": "1822af3ac3dd0570b1713919ba039dafd88b086945649469138653a919d17b11"
+    }
+  },
+  {
+    "type": "0x04800021",
+    "fileName": "BMN1001U.zip",
+    "version": "1.00",
+    "source": "https://www.zoom.co.jp/archive/ZDLM/ZDLF3/BMN1001U.zip",
+    "files": {
+      "BMN1001U.ZD2": "eb79950cf0f944789f89fc22dccf5a7949e1a7ea64c9c14941cd199c68bcc201"
+    }
+  },
+  {
+    "type": "0x05800010",
+    "fileName": "SVT_8X10.zip",
+    "version": "1.20",
+    "source": "https://www.zoom.co.jp/archive/ZDLM/ZDLF3/SVT_8X10.zip",
+    "files": {
+      "SVT_8X10.ZD2": "debd3f0d669ccecb56a2b229b01cf25c5bb42b68e237a6b2505f177c391268f3"
+    }
+  },
+  {
+    "type": "0x05800020",
+    "fileName": "FD_B4X12.zip",
+    "version": "1.20",
+    "source": "https://www.zoom.co.jp/archive/ZDLM/ZDLF3/FD_B4X12.zip",
+    "files": {
+      "FD_B4X12.ZD2": "30c9dbf8e2112252b0e7a3f448b8614d2ec2619030f3cf5bc20bf8d7f2db24c0"
+    }
+  },
+  {
+    "type": "0x03800090",
+    "fileName": "DARK_OD.zip",
+    "version": "1.20",
+    "source": "https://www.zoom.co.jp/archive/ZDLM/ZDLF3/DARK_OD.zip",
+    "files": {
+      "DARK_OD.ZD2": "338ecb15d6b6912870ada5e08d9d95803ae4b2b127e48f56f7ef31b77f4fde8f"
+    }
+  },
+  {
+    "type": "0x03800080",
+    "fileName": "BA_TSDRV.zip",
+    "version": "1.20",
+    "source": "https://www.zoom.co.jp/archive/ZDLM/ZDLF3/BA_TSDRV.zip",
+    "files": {
+      "BA_TSDRV.ZD2": "9f86c1b3ddcbe949e3428d40960179243a504f89d0967738ee2b152e371c2acb"
+    }
+  },
+  {
+    "type": "0x01800060",
+    "fileName": "DCOMP.zip",
+    "version": "1.20",
+    "source": "https://www.zoom.co.jp/archive/ZDLM/ZDLF3/DCOMP.zip",
+    "files": {
+      "DCOMP.ZD2": "1b2becca30f818ad8e435b63d25c491f0ccd193d3f30564c133015946f593b05"
+    }
+  },
+  {
+    "type": "0x01800030",
+    "fileName": "160_COMP.zip",
+    "version": "1.20",
+    "source": "https://www.zoom.co.jp/archive/ZDLM/ZDLF3/160_COMP.zip",
+    "files": {
+      "160_COMP.ZD2": "a98ad24941cd056b63fa80b79e807c61ca7eb103b2d08ffbd515b4d7850503a3"
+    }
+  },
+  {
+    "type": "0x3000130",
+    "fileName": "SQUEAK.zip",
+    "version": "1.20",
+    "source": "https://www.zoom.co.jp/archive/ZDLM/ZDLF3/SQUEAK.zip",
+    "files": {
+      "SQUEAK.ZD2": "35a0101fa2e4924c21a8ed706846f1797ce08a0ff3859f69dd4e7032bc169c22"
+    }
+  }
+]

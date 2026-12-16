@@ -8,11 +8,14 @@ import math
 from pathlib import Path
 import re
 import sys
+from tempfile import TemporaryDirectory
 
 from .audio import align_audio, read_audio, write_audio
+from .firmware import DEVICE_RATE, FIRMWARE_NAME, FirmwareRenderer, canonical_patch, encode_patch
+from .firmware_fit import compare_firmware
 from .hardware import rank_captures
-from .models import MODEL, render
-from .search import CATEGORIES, ORDERS, fit, neighbors
+from .models import MODEL
+from .search import neighbors
 
 
 def _positive(value: str) -> int:
@@ -47,8 +50,11 @@ def _write_json(path: Path, data) -> None:
     path.write_text(json.dumps(data, indent=2, allow_nan=False) + "\n", encoding="utf-8")
 
 
-def _settings(candidates: list[dict]) -> str:
-    lines = ["Zoom B1 FOUR / B1X FOUR settings", "Use the slots in the order shown. Bypass any unused slots."]
+def _settings(candidates: list[dict], backend: str | None = None) -> str:
+    model = "Zoom B1 FOUR" if backend == "firmware-emulator" else "Zoom B1 FOUR / B1X FOUR"
+    lines = [model + " settings", "Use the slots in the order shown. Bypass any unused slots."]
+    if backend == "firmware-emulator":
+        lines.append("Scores from emulated B1 FOUR effect code and the selected DI.")
     for item in candidates:
         title = f"Candidate {item['id']}"
         if item.get("score") is not None:
@@ -67,7 +73,7 @@ def _write_report(path: Path, report: dict) -> None:
     candidates = report["candidates"]
     _write_json(path / "report.json", report)
     _write_json(path / "patch.json", candidates[0]["patch"])
-    (path / "settings.txt").write_text(_settings(candidates), encoding="utf-8")
+    (path / "settings.txt").write_text(_settings(candidates, report.get("backend")), encoding="utf-8")
 
 
 def _get_candidates(report) -> list[dict]:
@@ -99,65 +105,72 @@ def _load_patch(path: Path, identifier: str | None) -> tuple[list[dict], str]:
 
 
 def _fit(args: argparse.Namespace) -> None:
-    target = read_audio(args.target, args.rate)
-    if args.command == "infer":
-        from .generic import generic_di
-
-        dry = generic_di(target, args.rate, args.style)
-        lag = 0
-        input_mode = f"synthetic-{args.style}"
-    else:
-        dry = read_audio(args.di, args.rate)
-        dry, target, lag = align_audio(dry, target, args.rate, args.max_shift, args.shift_samples)
-        if args.shift_samples is None and args.max_shift > 0 and abs(lag) >= (args.max_shift - 0.005) * args.rate:
-            print("Alignment is near the search limit. Check the starts or supply --shift-samples.", file=sys.stderr)
-        input_mode = "paired-di"
-
-    filters = {
-        category: [None if name == "off" else name for name in selected]
-        for category in CATEGORIES
-        if (selected := getattr(args, category))
-    }
-    out = _output_dir(args.out)
-    report = fit(
-        dry,
-        target,
-        args.rate,
-        filters=filters,
-        orders=args.order or ["eq-before-amp", "eq-before-drive"],
-        cabinet=not args.no_cab,
-        budget=args.budget,
-        seed=args.seed,
-        top=args.top,
-        train_seconds=args.train_seconds,
-        synthetic_input=args.command == "infer",
-        progress=lambda message: print(message, file=sys.stderr, flush=True),
+    raise ValueError(
+        "Automatic fit/infer is unavailable until a bounded Ziddle-only search is implemented. "
+        "No surrogate audio is generated or scored. Use `zoom-match firmware-rank` with a "
+        "candidate report, or rank recordings made on the physical pedal. Install Ziddle with "
+        "`python3 scripts/setup-ziddle.py` for firmware rendering."
     )
-    report.update(
-        input_mode=input_mode,
-        target_lag_samples=-lag,
-        lag_convention="positive means the target is delayed relative to the DI",
-        seed=args.seed,
-    )
-    for candidate in report["candidates"]:
-        candidate["preview_file"] = f"preview-{candidate['id']}.wav"
-        write_audio(out / candidate["preview_file"], render(dry, args.rate, candidate["patch"]), args.rate)
-    write_audio(out / "dry.wav", dry, args.rate)
-    write_audio(out / "reference.wav", target, args.rate)
-    _write_report(out, report)
-    winner = report["candidates"][0]
-    print(f"Best offline score {winner['score']:.4f} (dry {report['clean_score']:.4f}). Settings and audio in {out}.")
 
 
 def _render(args: argparse.Namespace) -> None:
+    _emulate(args)
+
+
+def _firmware_renderer(args: argparse.Namespace) -> FirmwareRenderer:
+    try:
+        return FirmwareRenderer(args.ziddle, args.firmware, args.effects)
+    except FileNotFoundError as exc:
+        raise ValueError(f"{exc}. Run python3 scripts/setup-ziddle.py or supply the local files.") from exc
+
+
+def _emulate(args: argparse.Namespace) -> None:
+    engine = _firmware_renderer(args)
     patch, _ = _load_patch(args.patch, args.candidate)
-    dry = read_audio(args.di, args.rate)
-    if not len(dry):
-        raise ValueError("DI file is empty.")
-    if args.out.exists():
-        raise ValueError(f"Output file already exists: {args.out}")
-    write_audio(args.out, render(dry, args.rate, patch), args.rate)
+    patch, adjustments = canonical_patch(patch)
+    for adjustment in adjustments:
+        print(adjustment, file=sys.stderr)
+    dry = read_audio(args.di, DEVICE_RATE)
+    if not len(dry) or args.out.exists():
+        raise ValueError("Provide a nonempty DI and a new output WAV filename.")
+    if not patch:
+        write_audio(args.out, dry, DEVICE_RATE)
+        print(args.out)
+        return
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix="zoom-firmware-") as directory:
+        work = Path(directory)
+        input_file, patch_file = work / "di.wav", work / "patch.ptcf"
+        write_audio(input_file, dry, DEVICE_RATE)
+        patch_file.write_bytes(encode_patch(patch, for_renderer=True))
+        engine.render_file(patch_file, input_file, args.out)
     print(args.out)
+
+
+def _firmware_rank(args: argparse.Namespace) -> None:
+    engine = _firmware_renderer(args)
+    source = json.loads(args.candidates.read_text(encoding="utf-8"))
+    candidates = _get_candidates(source)
+    if args.candidate:
+        selection = set(args.candidate)
+        if selection - {item["id"] for item in candidates}:
+            raise ValueError("A requested candidate ID is absent from the source report.")
+        candidates = [item for item in candidates if item["id"] in selection]
+    directory = args.candidates.parent
+    dry = read_audio(args.di or directory / "dry.wav", DEVICE_RATE)
+    reference = read_audio(args.target or directory / "reference.wav", DEVICE_RATE)
+    out = _output_dir(args.out)
+    report = compare_firmware(
+        engine, candidates, dry, reference, out,
+        input_mode=args.input_mode or source.get("input_mode") or "assumed-di",
+        jobs=args.jobs, refine_count=args.refine, level_match=not args.keep_level,
+        progress=lambda message: print(message, file=sys.stderr, flush=True),
+    )
+    if "source_excerpt_seconds" in source:
+        report["source_excerpt_seconds"] = source["source_excerpt_seconds"]
+    _write_report(out, report)
+    winner = report["candidates"][0]
+    print(f"Best firmware candidate {winner['id']} (score {winner['score']:.4f}). Settings and audio in {out}.")
 
 
 def _rank(args: argparse.Namespace) -> None:
@@ -207,25 +220,20 @@ def _models(args: argparse.Namespace) -> None:
 
 def _fit_options(parser: argparse.ArgumentParser, default_out: str) -> None:
     parser.add_argument("--out", type=Path, default=Path(default_out), help="new or empty output directory")
-    parser.add_argument("--rate", type=_rate, default=24000)
-    parser.add_argument("--budget", type=_positive, default=1200, help="maximum number of offline renders to score")
-    parser.add_argument("--top", type=_positive, default=5, help="number of distinct chains to save")
-    parser.add_argument("--seed", type=_positive, default=1)
-    parser.add_argument("--train-seconds", type=_nonnegative, default=4.5, help="maximum training audio per candidate")
-    parser.add_argument("--no-cab", action="store_true", help="omit the cabinet block")
-    parser.add_argument("--order", action="append", choices=ORDERS, help="try a chain order, repeat to try several")
-    for category in CATEGORIES:
-        parser.add_argument(
-            f"--{category}", action="append", choices=("off", *MODEL[category]),
-            help=f"restrict {category} model selection; repeat to allow multiple models",
-        )
+
+
+def _firmware_options(parser: argparse.ArgumentParser) -> None:
+    local = Path(".local-ziddle")
+    parser.add_argument("--ziddle", type=Path, default=local / "ziddle", help="Ziddle executable")
+    parser.add_argument("--firmware", type=Path, default=local / FIRMWARE_NAME, help="Zoom B1 FOUR 2.00 updater archive")
+    parser.add_argument("--effects", type=Path, default=local / "stock-b1-four", help="folder holding official B1 FOUR ZD2 files")
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="zoom-match", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
 
-    paired = commands.add_parser("fit", help="fit from a clean DI and processed reference of the same take")
+    paired = commands.add_parser("fit", help="reserved; currently disabled to prevent surrogate rendering")
     paired.add_argument("di", type=Path)
     paired.add_argument("target", type=Path)
     paired.add_argument("--max-shift", type=_nonnegative, default=0.5, help="maximum alignment lag in seconds")
@@ -233,19 +241,39 @@ def main(argv: list[str] | None = None) -> int:
     _fit_options(paired, "match")
     paired.set_defaults(handler=_fit)
 
-    infer = commands.add_parser("infer", help="fit from a processed monophonic bass track using a synthetic DI")
+    infer = commands.add_parser("infer", help="reserved; currently disabled to prevent surrogate rendering")
     infer.add_argument("target", type=Path)
-    infer.add_argument("--style", choices=("finger", "pick"), default="finger")
     _fit_options(infer, "inferred")
     infer.set_defaults(handler=_fit)
 
-    preview = commands.add_parser("render", help="preview a saved patch on a DI with the offline model")
+    preview = commands.add_parser("render", help="render a saved patch on a DI with Ziddle (alias for emulate)")
     preview.add_argument("di", type=Path)
     preview.add_argument("--patch", type=Path, required=True, help="patch.json or report.json")
     preview.add_argument("--candidate", help="candidate ID when providing a report")
-    preview.add_argument("--rate", type=_rate, default=24000)
     preview.add_argument("--out", type=Path, required=True)
+    _firmware_options(preview)
     preview.set_defaults(handler=_render)
+
+    emulate = commands.add_parser("emulate", help="render a patch with stock Zoom DSP code via Ziddle")
+    emulate.add_argument("di", type=Path)
+    emulate.add_argument("--patch", type=Path, required=True, help="patch.json or report.json")
+    emulate.add_argument("--candidate", help="candidate ID when providing a report")
+    emulate.add_argument("--out", type=Path, required=True, help="new WAV file")
+    _firmware_options(emulate)
+    emulate.set_defaults(handler=_emulate)
+
+    firmware_rank = commands.add_parser("firmware-rank", help="rank candidates by emulating Zoom DSP")
+    firmware_rank.add_argument("candidates", type=Path, help="report.json with candidate patches")
+    firmware_rank.add_argument("--candidate", action="append", help="candidate ID to render; repeat to select several")
+    firmware_rank.add_argument("--di", type=Path, help="aligned dry WAV; defaults to dry.wav beside the report")
+    firmware_rank.add_argument("--target", type=Path, help="aligned reference WAV; defaults to reference.wav beside the report")
+    firmware_rank.add_argument("--input-mode", help="input provenance, such as paired-di or sampled-di")
+    firmware_rank.add_argument("--jobs", type=_positive, default=2, help="parallel emulator processes")
+    firmware_rank.add_argument("--refine", type=int, default=0, help="number of additional nearby settings to emulate")
+    firmware_rank.add_argument("--keep-level", action="store_true", help="compare at the raw output level")
+    firmware_rank.add_argument("--out", type=Path, required=True, help="new or empty results folder")
+    _firmware_options(firmware_rank)
+    firmware_rank.set_defaults(handler=_firmware_rank)
 
     rank = commands.add_parser("rank", help="rank analog reamp recordings on the real pedal")
     rank.add_argument("target", type=Path)
@@ -270,8 +298,8 @@ def main(argv: list[str] | None = None) -> int:
     models.set_defaults(handler=_models)
 
     args = parser.parse_args(argv)
-    if hasattr(args, "train_seconds") and args.train_seconds < 0.25:
-        parser.error("--train-seconds must be at least 0.25")
+    if args.command == "firmware-rank" and args.refine < 0:
+        parser.error("--refine must be nonnegative")
     try:
         args.handler(args)
     except (OSError, ValueError, KeyError, TypeError, argparse.ArgumentTypeError) as exc:

@@ -1,6 +1,6 @@
 # Zoom B1 FOUR effects reference
 
-This is a compact reference for the effect list used by the bass tone matcher. It records Zoom's published effect names, parameter labels, numeric ranges and enumerated choices for the models currently represented in `zoom_match/models.py`. The offline renderer is an approximate DSP surrogate; it is not Zoom firmware or a reconstruction of Zoom's internal algorithms.
+This is a compact reference for the effect list used by the bass tone matcher. It records Zoom's published effect names, parameter labels, numeric ranges and enumerated choices for the models currently represented in `zoom_match/models.py`. The [firmware renderer](firmware-emulation.md) runs stock Zoom effect code through Ziddle; the model catalog stores controls and range metadata only.
 
 ## Official references
 
@@ -55,7 +55,7 @@ The cabinet controls are documented separately from the amp controls. `DYN20` an
 
 ### Repo starting values and optimizer grid
 
-The values below are matcher starting points, not Zoom factory presets. Each parameter metadata entry in `MODEL` marks its default as inferred (`default_inferred: true`). Defaults are neutral or midpoint choices made for search; they are not claims about a new pedal or factory patch.
+The values below are suggested starting points, not Zoom factory presets. Each parameter metadata entry in `MODEL` marks its default as inferred (`default_inferred: true`). Defaults are neutral or midpoint choices and are not claims about a new pedal or factory patch.
 
 | Model | Inferred matcher defaults |
 | --- | --- |
@@ -73,13 +73,13 @@ The matcher makes these choices when turning Zoom's printed ranges into search v
 
 - `160 Comp` Ratio is searched as integer values 1–10, though Zoom prints the range as 1.0–10.0.
 - Amp `Gain` is searched as integer values. This is a practical subset of the printed 0–100 (`AMPG SVT`) or 10–100 (`BMAN100`) range.
-- Amp `MID-F` uses the 32 positions in the B1 FOUR series firmware 2.00 amp models: `32, 40, 50, 63, 70, 80, 100, 120, 140, 150, 160, 180, 200, 220, 250, 300, 350, 400, 450, 500, 630, 800, 1000, 1200, 1600, 2000, 2500, 3000, 3600, 4000, 4500, 6300` Hz. Zoom's PDF lists the endpoints. Old reports still play at their saved frequency in the offline preview. USB transfer offers the nearest hardware position in the review if needed. [Firmware 2.00 effect data reference](https://github.com/shooking/ZoomPedalFun/tree/9e6f04ac608688d75c8a6717ffe36765cb3bbecb/B1XFour/DerivedData/2.00)
+- Amp `MID-F` uses the 32 positions in the B1 FOUR series firmware 2.00 amp models: `32, 40, 50, 63, 70, 80, 100, 120, 140, 150, 160, 180, 200, 220, 250, 300, 350, 400, 450, 500, 630, 800, 1000, 1200, 1600, 2000, 2500, 3000, 3600, 4000, 4500, 6300` Hz. Zoom's PDF lists the endpoints. USB transfer offers the nearest hardware position in the review if needed. [Firmware 2.00 effect data reference](https://github.com/shooking/ZoomPedalFun/tree/9e6f04ac608688d75c8a6717ffe36765cb3bbecb/B1XFour/DerivedData/2.00)
 
 Use `zoom-match models --json` for the current machine-readable snapshot of supported models, ranges, choices, and inferred defaults. The catalog is deliberately a subset of the pedal's effect list; an effect absent from the command is not currently offered by the matcher.
 
 ## Orion 2:30 fitted example
 
-These are the five settings from the Orion 2:30 fitted candidate. They are an example result, distinct from the official Zoom specifications above and from the matcher's inferred starting values. They are not verified as a physical pedal capture by this reference document; keep offline surrogate scores separate from any hardware-recorded scores.
+These are five settings from an earlier Orion 2:30 candidate. They are an example result, distinct from the official Zoom specifications above and from the catalog's inferred starting values. They are not verified as a physical pedal capture; scores from older offline-surrogate reports are not hardware-recorded scores.
 
 | Slot order | Zoom effect | Candidate settings |
 | --- | --- | --- |

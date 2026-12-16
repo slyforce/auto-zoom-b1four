@@ -195,7 +195,7 @@
     clearPlan();
     try {
       const number = Number(chooser.value), before = destination();
-      const built = codec.createPatch(selected.patch, name.value.trim(), session.device, createZoomDSP(24000).catalog);
+      const built = codec.createPatch(selected.patch, name.value.trim(), session.device, zoomHardwareCatalog);
       plan = { number, before, built };
       const change = before.empty ? "Use empty slot " : "Replace slot ";
       byId("pedal-plan-text").textContent = change + number + " · " + (before.name || "Untitled") +
@@ -232,7 +232,7 @@
           throw new Error("The slot read back differently. Check it on the pedal before trying again.");
         }
       });
-      status.textContent = "Saved and verified · " + number + " · " + built.name;
+      status.textContent = "Stored settings verified · " + number + " · " + built.name;
     } catch (error) {
       status.textContent = error.message || "Could not verify the write. Refresh the patch list.";
     } finally {

@@ -4,6 +4,8 @@ __pycache__/
 build/
 /dist/
 /di-library/
+/.local-ziddle/
+/site/dist/runs/
 match/
 inferred/
 captures/
