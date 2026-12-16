@@ -236,7 +236,9 @@ class FitService:
             self.jobs.pop(key).directory.cleanup()
 
     def enqueue(self, payload: dict) -> str:
-        encoded_names = (("target_base64", "target_filename"), ("di_base64", "di_filename"))
+        encoded_names = [("target_base64", "target_filename")]
+        if payload.get("di_base64") is not None:
+            encoded_names.append(("di_base64", "di_filename"))
         decoded = []
         for b64name, fname in encoded_names:
             encoded, filename = payload.get(b64name), payload.get(fname)
@@ -252,15 +254,17 @@ class FitService:
             if len(self.jobs) >= MAX_JOBS: raise RuntimeError("The local fit queue is full.")
             directory = tempfile.TemporaryDirectory(prefix="zoom-b1-four-fit-")
             root = Path(directory.name)
-            target, di = root / ("target"+decoded[0][0]), root / ("di"+decoded[1][0])
-            target.write_bytes(decoded[0][1]); di.write_bytes(decoded[1][1])
+            target = root / ("target"+decoded[0][0]); target.write_bytes(decoded[0][1])
+            di = None
+            if len(decoded) > 1:
+                di = root / ("di"+decoded[1][0]); di.write_bytes(decoded[1][1])
             identifier = secrets.token_urlsafe(18)
             job = FitJob(identifier, directory, time.monotonic())
             self.jobs[identifier] = job
             self.executor.submit(self._run, job, target, di, payload)
             return identifier
 
-    def _run(self, job: FitJob, target: Path, di: Path, payload: dict) -> None:
+    def _run(self, job: FitJob, target: Path, di: Path | None, payload: dict) -> None:
         with self.lock: job.status, job.message = "running", "Searching exact Ziddle firmware renders."
         try:
             # Keep the new search module optional until the async handler is invoked.
@@ -273,8 +277,15 @@ class FitService:
             duration = float(duration)
             if not math.isfinite(start) or start < 0 or not math.isfinite(duration) or duration <= 0 or duration > MAX_AUDIO_SECONDS:
                 raise ValueError("Invalid excerpt range.")
-            dry = _read_excerpt(di, start, duration)
             reference = _read_excerpt(target, start, duration)
+            if di is None:
+                from .generic import generic_di
+                style = payload.get("generic_style", "finger")
+                dry = generic_di(reference, DEVICE_RATE, style=style)
+                input_mode = "synthetic-" + style
+            else:
+                dry = _read_excerpt(di, start, duration)
+                input_mode = "paired-di"
             chain = payload.get("chain")
             if not isinstance(chain, list) or not chain or len(chain) > 5:
                 raise ValueError("chain must contain one to five effects.")
@@ -288,6 +299,9 @@ class FitService:
             if isinstance(budget, bool) or not isinstance(budget, int) or not 1 <= budget <= 12:
                 raise ValueError("budget must be an integer from 1 to 12.")
             job.report = fit_firmware(self.renderer, dry, reference, base_patch, Path(job.directory.name), budget=budget)
+            job.report["input_mode"] = input_mode
+            if di is None:
+                job.report["assumptions"] = ["Target-only input uses a synthetic generic bass DI inferred from target pitch and note timing.", "The original performance DI, pickup, articulation, and source dynamics cannot be recovered; results depend on this generic hypothesis."]
             root = Path(job.directory.name)
             names = {"dry.wav", "reference.wav"} | {c["firmware_file"] for c in job.report["candidates"]}
             job.audio = {name: root / name for name in names}

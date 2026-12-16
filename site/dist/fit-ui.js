@@ -36,11 +36,14 @@
   async function json(response){if(!response.ok){let msg="";try{const body=await response.json();msg=body.message||body.error||"";}catch{}throw Error(msg||`Service returned HTTP ${response.status}.`);}return response.json();}
   byId("fit-add").onclick=()=>addSlot();
   byId("fit-cancel").onclick=()=>{if(!controller)return;controller.abort();controller=null;if(timer)clearTimeout(timer);status.textContent="Stopped waiting. The local firmware job continues until it finishes.";update();};
+  const diInput=byId("fit-di"), styleLabel=byId("fit-style-label");
+  const syncStyle=()=>{styleLabel.hidden=Boolean(diInput.files.length);};
+  diInput.addEventListener("change",syncStyle);syncStyle();
   form.onsubmit=async e=>{
     e.preventDefault(); if(controller)return;
-    const target=byId("fit-target").files[0], di=byId("fit-di").files[0]; if(!target||!di)return;
+    const target=byId("fit-target").files[0], di=byId("fit-di").files[0]; if(!target)return;
     const maxBytes=20*1024*1024;
-    if(target.size>maxBytes||di.size>maxBytes){status.textContent="Each audio file must be 20 MiB or smaller.";return;}
+    if(target.size>maxBytes||(di&&di.size>maxBytes)){status.textContent="Each audio file must be 20 MiB or smaller.";return;}
     const start=Number(byId("fit-start").value), duration=Number(byId("fit-duration").value), budget=Number(byId("fit-budget").value);
     if(!Number.isFinite(start)||start<0||!Number.isFinite(duration)||duration<0.5||duration>8||!Number.isInteger(budget)||budget<1||budget>12){status.textContent="Use a valid start, duration up to 8 seconds, and budget from 1 to 12.";return;}
     const chainError=validChain();if(chainError){status.textContent=chainError;return;}
@@ -49,7 +52,9 @@
       status.textContent="Checking local Ziddle service…";
       await json(await fetch("/api/health",{signal}));
       status.textContent="Preparing audio and submitting firmware search…";
-      const payload={target_base64:await b64(target),target_filename:target.name,di_base64:await b64(di),di_filename:di.name,start_seconds:start,duration_seconds:duration,budget,chain:slots.map(s=>({category:s.cat.value,model:s.mod.value}))};
+      const payload={target_base64:await b64(target),target_filename:target.name,start_seconds:start,duration_seconds:duration,budget,chain:slots.map(s=>({category:s.cat.value,model:s.mod.value}))};
+      if(di){payload.di_base64=await b64(di);payload.di_filename=di.name;}
+      else payload.generic_style=byId("fit-style").value;
       const job=await json(await fetch("/api/fit",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload),signal}));
       if(!job.job_id)throw Error("Firmware service did not return a job ID.");
       while(true){await new Promise((resolve,reject)=>{timer=setTimeout(resolve,900);signal.addEventListener("abort",()=>reject(Error("Fit cancelled.")),{once:true});});

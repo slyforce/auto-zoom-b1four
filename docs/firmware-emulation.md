@@ -13,11 +13,13 @@ Run `python3 scripts/verify-ziddle-controls.py` from the activated environment t
 
 ## Matching and listening
 
-`firmware-rank` renders each supplied patch with Ziddle and scores its output against the reference using log spectra at several time resolutions and an RMS envelope. When requested, it proposes small control changes around the best firmware-scoring patch and evaluates those the same way. The selection objective covers the first 75% of clips at least two seconds long. The report also shows the score on the last 25%. Automatic `fit` and `infer` are currently disabled because bounded candidate search has not been implemented with Ziddle as its renderer. The legal-control `refine` command only proposes settings; it does not render or score audio.
+`firmware-rank` renders each supplied patch with Ziddle and scores its output against the reference using log spectra at several time resolutions and an RMS envelope. When requested, it proposes small control changes around the best firmware-scoring patch and evaluates those the same way. The selection objective covers the first 75% of clips at least two seconds long. The report also shows the score on the last 25%. Browser `fit` searches a bounded set of legal control variants and scores each candidate from its exact Ziddle render. The legal-control `refine` command only proposes settings; it does not render or score audio.
+
+Fit is intended for a clean DI and processed target from the same take. If no DI is available, target-only mode can synthesize a generic fingerstyle or pickstyle input by estimating pitch and note activity from the target. This is a hypothesis, not a reconstruction: effects and recording conditions can hide or distort pitch, note boundaries, and timing, and the original source level, pickup response, articulation, and dynamics cannot be inferred reliably. Fits from this input depend on the hypothesis and may be misleading. The synthesized signal is used only as renderer input; effect processing and candidate scoring still use the Ziddle firmware renderer. A paired same-take DI remains the recommended input.
 
 By default each candidate's software playback gain is set relative to the reference RMS in the first part of the clip. This suppresses recording-level differences in the ranking and reuses the same gain on the held-out portion. The raw firmware WAV and original level difference are saved. Use `firmware-rank --keep-level` to score the raw output level as part of the match when the reference and DI gains are calibrated. The report lists any adjustment made when an older report supplies a MID-F value between dial positions.
 
-With a target-only file, pickups and playing dynamics remain unknown. A score measures what the firmware did to the supplied source. The former target-only path synthesized an assumed DI and is disabled along with automatic fitting.
+Fit scores are `firmware-emulator` comparisons against the aligned target, not calibrated physical-pedal measurements. Physical recordings are ranked separately by the capture workflow.
 
 ## Reopening local audio
 

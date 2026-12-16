@@ -40,13 +40,14 @@
       <div class="panel-heading">
         <div>
           <h2 id="fit-heading">Fit settings with B1 FOUR firmware</h2>
-          <p>Submit a clean DI and processed target from the same take to the local Ziddle service. Audio stays in this browser until you start a fit. Each candidate takes a full firmware render; larger budgets take longer.</p>
+          <p>Upload a processed bass target. You can optionally add a clean DI from the same take. Without one, the fitter assumes a generic bass performance; that makes the result less certain. Every candidate effect render still uses Ziddle.</p>
         </div>
       </div>
       <form id="fit-form">
         <div class="fit-fields">
-          <label>Reference target (up to 20 MiB)<input id="fit-target" type="file" accept="audio/*,.wav" required></label>
-          <label>Clean DI (up to 20 MiB)<input id="fit-di" type="file" accept="audio/*,.wav" required></label>
+          <label>Processed target (up to 20 MiB)<input id="fit-target" type="file" accept="audio/*,.wav" required></label>
+          <label>Optional clean DI<input id="fit-di" type="file" accept="audio/*,.wav"></label>
+          <label id="fit-style-label">Generic playing style<select id="fit-style"><option value="finger">Fingerstyle</option><option value="pick">Picked bass</option></select></label>
           <label>Start (seconds)<input id="fit-start" type="number" min="0" step="0.1" value="0"></label>
           <label>Duration (seconds, up to 8)<input id="fit-duration" type="number" min="0.5" max="8" step="0.5" value="3"></label>
           <label>Search budget<input id="fit-budget" type="number" min="1" max="12" step="1" value="8"></label>
