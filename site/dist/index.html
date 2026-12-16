@@ -9,6 +9,7 @@
   <script defer src="pedal-settings.js"></script>
   <script defer src="audio-utils.js"></script>
   <script defer src="app.js"></script>
+  <script defer src="fit-ui.js"></script>
   <script defer src="capture-ui.js"></script>
   <script defer src="di-library.js"></script>
   <script defer src="pedal-catalog.js"></script>
@@ -38,11 +39,23 @@
     <section class="panel fit-panel" id="fit" aria-labelledby="fit-heading">
       <div class="panel-heading">
         <div>
-          <h2 id="fit-heading">Propose settings offline</h2>
-          <p>Firmware backed fitting is unavailable until a bounded Ziddle search endpoint is ready. Use the local Ziddle renderer below for one selected patch, or compare recordings captured from your pedal.</p>
+          <h2 id="fit-heading">Fit settings with B1 FOUR firmware</h2>
+          <p>Submit a clean DI and processed target from the same take to the local Ziddle service. Audio stays in this browser until you start a fit. Each candidate takes a full firmware render; larger budgets take longer.</p>
         </div>
       </div>
-      <p class="fit-status" id="fit-status" role="status" aria-live="polite">Browser-side surrogate fitting has been removed. Firmware-backed fitting will be enabled when the bounded Ziddle search endpoint is ready.</p>
+      <form id="fit-form">
+        <div class="fit-fields">
+          <label>Reference target (up to 20 MiB)<input id="fit-target" type="file" accept="audio/*,.wav" required></label>
+          <label>Clean DI (up to 20 MiB)<input id="fit-di" type="file" accept="audio/*,.wav" required></label>
+          <label>Start (seconds)<input id="fit-start" type="number" min="0" step="0.1" value="0"></label>
+          <label>Duration (seconds, up to 8)<input id="fit-duration" type="number" min="0.5" max="8" step="0.5" value="3"></label>
+          <label>Search budget<input id="fit-budget" type="number" min="1" max="12" step="1" value="8"></label>
+        </div>
+        <p>Starting topology: compressor → distortion → EQ → amp → cabinet. Choose another model, remove a slot, or add slots as needed. Amp and cabinet occupy separate slots; the patch limit is five effects.</p>
+        <div id="fit-chain"></div>
+        <div class="fit-actions"><button id="fit-add" class="quiet" type="button">Add effect slot</button><button id="fit-submit" class="primary" type="submit">Start firmware fit</button><button id="fit-cancel" class="quiet" type="button" hidden>Stop waiting</button><p id="fit-status" role="status" aria-live="polite"></p></div>
+        <p class="fit-hint">Stopping here ends browser polling. A submitted firmware render continues on the local service until it finishes.</p>
+      </form>
     </section>
 
     <section class="panel fit-panel" id="measure" aria-labelledby="measure-heading">
@@ -181,12 +194,12 @@
       <p class="eyebrow">Under the hood</p>
       <h2 id="method-title">How the match works</h2>
       <div class="method-grid">
-        <article><h3>Align or estimate the input</h3><p>For a same-take DI, the matcher lines up the note envelopes and refines the shift by matching the waveform. With only a wet track, it estimates pitch from repeating waveform cycles and synthesizes a clean pluck for the detected notes. Fingerstyle and pickstyle use different harmonic profiles.</p></article>
-        <article><h3>Propose pedal settings</h3><p>Firmware backed fitting is disabled until a bounded Ziddle search endpoint is available. The local renderer auditions one selected patch through the Zoom firmware.</p></article>
-        <article><h3>Score the sound</h3><p>Short and long spectral windows compare harmonics and note attacks. An RMS envelope compares loudness through time. The score keeps absolute gain and adds a small clipping penalty. With a synthetic DI, the score allows more timing variation.</p></article>
-        <article><h3>Refine and measure</h3><p>Each chain gets a starting evaluation. The search tries more settings on the promising chains, then reports scores on a separate passage when the clip has enough active material. Reamping the same DI lets you rank the candidates using the physical pedal.</p></article>
+        <article><h3>Pair the recordings</h3><p>Use a clean DI and processed target from the same performance. The fit aligns the excerpts and requires at least half a second of usable audio.</p></article>
+        <article><h3>Fit pedal settings</h3><p>Choose a chain of up to five effects and search budget from 1 to 12. Candidate scores compare exact Ziddle renders with the aligned target; they describe firmware emulator results, not physical pedal measurements.</p></article>
+        <article><h3>Score exact firmware renders</h3><p>Each candidate is rendered by Zoom B1 FOUR firmware running in Ziddle. ToneLoss compares each render with the aligned target; this score ranks emulator results and is not a calibrated physical-pedal measurement.</p></article>
+        <article><h3>Compare physical captures</h3><p>Reamp the same clean DI through the pedal and use Measure to rank those recordings against the target. Physical capture scores remain separate from firmware-emulator scores.</p></article>
       </div>
-      <p class="method-note">A wet-only track can suggest a usable patch. Pickup response, playing dynamics and effects all shape that recording, so the assumed DI changes the answer. Offline and hardware scores describe different comparisons.</p>
+      <p class="method-note">Each uploaded file may be up to 20 MiB. The local service processes submitted audio temporarily; fit reports and render files become eligible for cleanup after 15 minutes, when the service next checks jobs, or at shutdown. Candidate budgets range from 1 to 12, and larger budgets take longer because every candidate needs a complete firmware render.</p>
       <details class="pedal-check">
         <summary>Check a USB pedal connection</summary>
         <p>Connect the B1 FOUR with a data-capable USB cable. The check lists visible MIDI ports. Use Guitar Lab or the pedal’s Edit mode to enter the settings.</p>

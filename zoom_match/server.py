@@ -33,7 +33,7 @@ RUNS_ROOT = (ROOT / "dist").resolve()
 DEFAULT_ZIDDLE = ROOT / ".local-ziddle" / "ziddle"
 DEFAULT_FIRMWARE = ROOT / ".local-ziddle" / "B1_FOUR_v2.00_Win_E.zip"
 DEFAULT_EFFECTS = ROOT / ".local-ziddle" / "stock-b1-four"
-MAX_BODY_BYTES = 28 * 1024 * 1024
+MAX_BODY_BYTES = 56 * 1024 * 1024
 MAX_AUDIO_BYTES = 20 * 1024 * 1024
 MAX_AUDIO_SECONDS = 8.0
 MAX_JOBS = 3
@@ -203,6 +203,114 @@ class RenderService:
             return audio
 
 
+@dataclass
+class FitJob:
+    identifier: str
+    directory: tempfile.TemporaryDirectory
+    created: float
+    status: str = "queued"
+    message: str = "Waiting for exact firmware search."
+    progress: int | None = None
+    total: int | None = None
+    report: dict | None = None
+    audio: dict[str, Path] | None = None
+
+
+class FitService:
+    """Transient asynchronous exact-firmware fit jobs."""
+    def __init__(self, renderer: FirmwareRenderer):
+        self.renderer = renderer
+        self.jobs: dict[str, FitJob] = {}
+        self.lock = Lock()
+        self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="ziddle-fit")
+
+    def close(self) -> None:
+        self.executor.shutdown(wait=True, cancel_futures=True)
+        with self.lock:
+            for job in self.jobs.values(): job.directory.cleanup()
+            self.jobs.clear()
+
+    def _expire(self) -> None:
+        now = time.monotonic()
+        for key in [k for k, j in self.jobs.items() if j.status in {"done", "error"} and now-j.created > RESULT_TTL_SECONDS]:
+            self.jobs.pop(key).directory.cleanup()
+
+    def enqueue(self, payload: dict) -> str:
+        encoded_names = (("target_base64", "target_filename"), ("di_base64", "di_filename"))
+        decoded = []
+        for b64name, fname in encoded_names:
+            encoded, filename = payload.get(b64name), payload.get(fname)
+            if not isinstance(encoded, str) or not isinstance(filename, str): raise ValueError(f"{b64name} and {fname} are required.")
+            if len(encoded) > ((MAX_AUDIO_BYTES + 2)//3)*4: raise ValueError("Encoded audio exceeds the local fit size limit.")
+            data = base64.b64decode(encoded, validate=True)
+            if not data or len(data) > MAX_AUDIO_BYTES: raise ValueError("Audio is empty or exceeds the local fit size limit.")
+            suffix = Path(filename).suffix.lower()
+            if suffix not in SUPPORTED_SUFFIXES: raise ValueError("Send a WAV, MP3, FLAC, OGG, AIFF, or AIF clip.")
+            decoded.append((suffix, data))
+        with self.lock:
+            self._expire()
+            if len(self.jobs) >= MAX_JOBS: raise RuntimeError("The local fit queue is full.")
+            directory = tempfile.TemporaryDirectory(prefix="zoom-b1-four-fit-")
+            root = Path(directory.name)
+            target, di = root / ("target"+decoded[0][0]), root / ("di"+decoded[1][0])
+            target.write_bytes(decoded[0][1]); di.write_bytes(decoded[1][1])
+            identifier = secrets.token_urlsafe(18)
+            job = FitJob(identifier, directory, time.monotonic())
+            self.jobs[identifier] = job
+            self.executor.submit(self._run, job, target, di, payload)
+            return identifier
+
+    def _run(self, job: FitJob, target: Path, di: Path, payload: dict) -> None:
+        with self.lock: job.status, job.message = "running", "Searching exact Ziddle firmware renders."
+        try:
+            # Keep the new search module optional until the async handler is invoked.
+            from .firmware_search import fit_firmware
+            from .models import MODEL
+            start = float(payload.get("start_seconds", 0))
+            duration = payload.get("duration_seconds")
+            if duration is None:
+                duration = min(MAX_AUDIO_SECONDS, sf.info(target).duration - start)
+            duration = float(duration)
+            if not math.isfinite(start) or start < 0 or not math.isfinite(duration) or duration <= 0 or duration > MAX_AUDIO_SECONDS:
+                raise ValueError("Invalid excerpt range.")
+            dry = _read_excerpt(di, start, duration)
+            reference = _read_excerpt(target, start, duration)
+            chain = payload.get("chain")
+            if not isinstance(chain, list) or not chain or len(chain) > 5:
+                raise ValueError("chain must contain one to five effects.")
+            base_patch = []
+            for step in chain:
+                category, model = step.get("category"), step.get("model")
+                if category not in MODEL or model not in MODEL[category]: raise ValueError("Unsupported B1 FOUR effect.")
+                params = {name: meta["default"] for name, meta in MODEL[category][model]["parameters"].items()}
+                base_patch.append({"category": category, "model": model, "params": params})
+            budget = payload.get("budget", 8)
+            if isinstance(budget, bool) or not isinstance(budget, int) or not 1 <= budget <= 12:
+                raise ValueError("budget must be an integer from 1 to 12.")
+            job.report = fit_firmware(self.renderer, dry, reference, base_patch, Path(job.directory.name), budget=budget)
+            root = Path(job.directory.name)
+            names = {"dry.wav", "reference.wav"} | {c["firmware_file"] for c in job.report["candidates"]}
+            job.audio = {name: root / name for name in names}
+            job.status, job.message = "done", "Exact firmware search complete."
+        except Exception as exc:
+            job.status, job.message = "error", str(exc)[:500]
+        finally:
+            target.unlink(missing_ok=True); di.unlink(missing_ok=True)
+
+    def status(self, identifier: str, result: bool = False) -> dict:
+        with self.lock:
+            self._expire(); job = self.jobs.get(identifier)
+            if not job: raise KeyError("Fit job expired or does not exist.")
+            if result:
+                if job.status != "done": raise RuntimeError("Firmware fit is not complete.")
+                files = {name: base64.b64encode(path.read_bytes()).decode("ascii") for name, path in (job.audio or {}).items()}
+                return {"report": job.report, "audio": files}
+            out = {"status": job.status, "message": job.message}
+            if job.progress is not None: out["progress"] = job.progress
+            if job.total is not None: out["total"] = job.total
+            return out
+
+
 def _read_excerpt(path: Path, start_seconds: float, duration_seconds: float) -> "np.ndarray":
     """Decode only a padded source interval, resample it, then trim to the selection."""
     with sf.SoundFile(path) as source:
@@ -299,6 +407,15 @@ class RenderRequestHandler(BaseHTTPRequestHandler):
         if parsed.path == "/api/health":
             self._json(200, {"ok": True, "engine": "ziddle"})
             return
+        if parsed.path == "/api/fit":
+            query = parse_qs(parsed.query)
+            identifier = query.get("job_id", [""])[0]
+            if not identifier or len(identifier) > 80:
+                self._json(400, {"error": "A valid job_id is required."}); return
+            try: self._json(200, self.server.fit_service.status(identifier, query.get("result", [""])[0] == "1"))  # type: ignore[attr-defined]
+            except KeyError as exc: self._json(404, {"error": str(exc)})
+            except RuntimeError as exc: self._json(409, {"error": str(exc)})
+            return
         if parsed.path != "/api/render":
             self._static_file()
             return
@@ -329,7 +446,8 @@ class RenderRequestHandler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:  # noqa: N802 - standard library handler API.
         if self._reject_untrusted():
             return
-        if urlparse(self.path).path != "/api/render":
+        route = urlparse(self.path).path
+        if route not in {"/api/render", "/api/fit"}:
             self._json(404, {"error": "Unknown local API route."})
             return
         try:
@@ -346,6 +464,9 @@ class RenderRequestHandler(BaseHTTPRequestHandler):
             payload = json.loads(self.rfile.read(content_length))
             if not isinstance(payload, dict):
                 raise ValueError("Request must be a JSON object.")
+            if route == "/api/fit":
+                identifier = self.server.fit_service.enqueue(payload)  # type: ignore[attr-defined]
+                self._json(202, {"job_id": identifier}); return
             filename = payload.get("filename")
             audio_encoded = payload.get("audio_base64")
             patch = payload.get("patch")
@@ -380,6 +501,7 @@ def build_server(port: int = 8765) -> ThreadingHTTPServer:
     server = ThreadingHTTPServer(("127.0.0.1", port), RenderRequestHandler)
     server.daemon_threads = True
     server.render_service = RenderService(renderer)  # type: ignore[attr-defined]
+    server.fit_service = FitService(renderer)  # type: ignore[attr-defined]
     return server
 
 
@@ -395,6 +517,7 @@ def main(argv: list[str] | None = None) -> None:
         print("\nStopping the local Ziddle render API.")
     finally:
         server.render_service.close()  # type: ignore[attr-defined]
+        server.fit_service.close()  # type: ignore[attr-defined]
         server.server_close()
 
 

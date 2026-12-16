@@ -181,3 +181,6 @@ button:disabled { cursor: default; opacity: .55; }
 @media (max-width: 740px) { .intro, .workspace { grid-template-columns: 1fr; gap: 1.1rem; } .intro { margin-bottom: 1.1rem; } .masthead { grid-template-columns: 1fr auto; } .device { display: none; } }
 @media (max-width: 580px) { .fit-options { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 460px) { .brand { font-size: .9rem; } .masthead { gap: .7rem; } .masthead nav { gap: .7rem; } .masthead nav a:last-child { display: none; } .method-grid, .fit-files, .fit-order-options { grid-template-columns: 1fr; } .fit-stage { grid-template-columns: 5rem minmax(0, 1fr) minmax(0, 1.35fr); } .track { grid-template-columns: 5.2rem minmax(0, 1fr); } .timeline { margin-left: 6.35rem; } .transport { gap: .42rem; } .track-options button { padding: .2rem .3rem; } }
+.fit-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: .75rem; margin: 1rem 0; }
+.fit-fields label, .fit-slot { display: grid; gap: .35rem; }
+.fit-slot { grid-template-columns: minmax(8rem, 1fr) minmax(10rem, 1.5fr) auto; align-items: center; margin: .5rem 0; }
