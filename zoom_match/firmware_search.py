@@ -5,6 +5,7 @@ Each candidate costs a complete Ziddle render, so keep the budget small.
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Callable
 import numpy as np
 
 from .audio import align_audio, read_audio, write_audio
@@ -16,7 +17,8 @@ from .search import neighbors
 
 def fit_firmware(engine: FirmwareRenderer, dry: np.ndarray, target: np.ndarray,
                  base_patch: list[dict], out: Path, *, budget: int = 8,
-                 shift_samples: int | None = None) -> dict:
+                 shift_samples: int | None = None,
+                 progress: Callable[[int, int], None] | None = None) -> dict:
     """Align two excerpts and render/score a bounded set of legal patch proposals.
 
     ``base_patch`` is the selected chain and models; proposals only change
@@ -57,7 +59,8 @@ def fit_firmware(engine: FirmwareRenderer, dry: np.ndarray, target: np.ndarray,
     if budget > 1 and base_patch:
         proposals.extend(neighbors(base_patch, budget, seed=1)[1:budget])
     results = []
-    for i, proposal in enumerate(proposals[:budget]):
+    proposals = proposals[:budget]
+    for i, proposal in enumerate(proposals):
         ident = f"fit-{i:02d}"
         patch, adjustments = canonical_patch(proposal)
         if not patch:
@@ -78,6 +81,8 @@ def fit_firmware(engine: FirmwareRenderer, dry: np.ndarray, target: np.ndarray,
                         "firmware_file": wav.name, "patch_file": patch_file,
                         "adjustments": adjustments,
                         "firmware_render": {k: v for k, v in summary.items() if k != "output"}})
+        if progress is not None:
+            progress(i + 1, len(proposals))
     results.sort(key=lambda c: c["score"])
     return {"backend": "firmware-emulator", "sample_rate": DEVICE_RATE,
             "alignment_lag_samples": lag,

@@ -54,7 +54,7 @@
         </div>
         <p>Starting topology: compressor → distortion → EQ → amp → cabinet. Choose another model, remove a slot, or add slots as needed. Amp and cabinet occupy separate slots; the patch limit is five effects.</p>
         <div id="fit-chain"></div>
-        <div class="fit-actions"><button id="fit-add" class="quiet" type="button">Add effect slot</button><button id="fit-submit" class="primary" type="submit">Start firmware fit</button><button id="fit-cancel" class="quiet" type="button" hidden>Stop waiting</button><p id="fit-status" role="status" aria-live="polite"></p></div>
+        <div class="fit-actions"><button id="fit-add" class="quiet" type="button">Add effect slot</button><button id="fit-submit" class="primary" type="submit">Start firmware fit</button><button id="fit-cancel" class="quiet" type="button" hidden>Stop waiting</button><progress id="fit-progress" hidden aria-label="Firmware candidates completed"></progress><p id="fit-status" role="status" aria-live="polite"></p></div>
         <p class="fit-hint">Stopping here ends browser polling. A submitted firmware render continues on the local service until it finishes.</p>
       </form>
     </section>
