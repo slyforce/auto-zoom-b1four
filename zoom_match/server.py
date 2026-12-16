@@ -213,6 +213,8 @@ class FitJob:
     message: str = "Waiting for exact firmware search."
     progress: int | None = None
     total: int | None = None
+    candidate: str | None = None
+    render_status: str | None = None
     report: dict | None = None
     audio: dict[str, Path] | None = None
 
@@ -296,12 +298,16 @@ class FitService:
                 if category not in MODEL or model not in MODEL[category]: raise ValueError("Unsupported B1 FOUR effect.")
                 params = {name: meta["default"] for name, meta in MODEL[category][model]["parameters"].items()}
                 base_patch.append({"category": category, "model": model, "params": params})
-            budget = payload.get("budget", 8)
+            budget = payload.get("budget", 2)
             if isinstance(budget, bool) or not isinstance(budget, int) or not 1 <= budget <= 12:
                 raise ValueError("budget must be an integer from 1 to 12.")
             with self.lock: job.progress, job.total = 0, budget
-            def report_progress(done: int, total: int) -> None:
-                with self.lock: job.progress, job.total = done, total
+            def report_progress(event: str, done: int, total: int, candidate: str) -> None:
+                with self.lock:
+                    job.progress, job.total, job.candidate = done, total, candidate
+                    job.render_status = event
+                    job.message = (f"Rendering {candidate} through Ziddle firmware…" if event == "candidate-start"
+                                   else f"Finished rendering {candidate}.")
             job.report = fit_firmware(self.renderer, dry, reference, base_patch, Path(job.directory.name), budget=budget, progress=report_progress)
             job.report["input_mode"] = input_mode
             if di is None:
@@ -328,6 +334,8 @@ class FitService:
                 out = {"status": job.status, "message": job.message}
                 if job.progress is not None: out["progress"] = job.progress
                 if job.total is not None: out["total"] = job.total
+                if job.candidate is not None: out["candidate"] = job.candidate
+                if job.render_status is not None: out["render_status"] = job.render_status
                 return out
         # Result WAVs can total tens of megabytes. Read and encode them after
         # releasing the service lock so uploads and job polling remain responsive.

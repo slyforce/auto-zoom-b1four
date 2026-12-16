@@ -65,9 +65,9 @@
       if(!job.job_id)throw Error("Firmware service did not return a job ID.");
       while(true){await delay(900,signal);
         const state=await json(await fetch("/api/fit?job_id="+encodeURIComponent(job.job_id),{signal}));
-        if(state.progress!=null&&state.total!=null){progress.max=state.total;progress.value=state.progress;progress.hidden=false;}
+        if(state.progress!=null&&state.total!=null){progress.max=state.total;progress.hidden=false;if(state.render_status==="candidate-start")progress.removeAttribute("value");else progress.value=state.progress;}
         if(state.status==="error")throw Error(state.message||"Firmware fit failed.");
-        status.textContent=state.progress!=null&&state.total!=null?`Ziddle firmware search ${state.progress} of ${state.total}…`:state.message||"Ziddle firmware search running…";
+        status.textContent=state.render_status==="candidate-start"?`Rendering ${state.candidate} with Ziddle firmware… ${state.progress} of ${state.total} complete.`:state.progress!=null&&state.total!=null?`Ziddle firmware search ${state.progress} of ${state.total} complete.`:state.message||"Ziddle firmware search running…";
         if(state.status==="complete"||state.status==="done")break;
       }
       status.textContent="Loading firmware report…";

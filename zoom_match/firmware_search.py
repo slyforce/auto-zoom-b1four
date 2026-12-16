@@ -18,7 +18,7 @@ from .search import neighbors
 def fit_firmware(engine: FirmwareRenderer, dry: np.ndarray, target: np.ndarray,
                  base_patch: list[dict], out: Path, *, budget: int = 8,
                  shift_samples: int | None = None,
-                 progress: Callable[[int, int], None] | None = None) -> dict:
+                 progress: Callable[[str, int, int, str], None] | None = None) -> dict:
     """Align two excerpts and render/score a bounded set of legal patch proposals.
 
     ``base_patch`` is the selected chain and models; proposals only change
@@ -62,6 +62,8 @@ def fit_firmware(engine: FirmwareRenderer, dry: np.ndarray, target: np.ndarray,
     proposals = proposals[:budget]
     for i, proposal in enumerate(proposals):
         ident = f"fit-{i:02d}"
+        if progress is not None:
+            progress("candidate-start", i, len(proposals), ident)
         patch, adjustments = canonical_patch(proposal)
         if not patch:
             raise ValueError("firmware fitting requires at least one effect")
@@ -82,7 +84,7 @@ def fit_firmware(engine: FirmwareRenderer, dry: np.ndarray, target: np.ndarray,
                         "adjustments": adjustments,
                         "firmware_render": {k: v for k, v in summary.items() if k != "output"}})
         if progress is not None:
-            progress(i + 1, len(proposals))
+            progress("candidate-complete", i + 1, len(proposals), ident)
     results.sort(key=lambda c: c["score"])
     return {"backend": "firmware-emulator", "sample_rate": DEVICE_RATE,
             "alignment_lag_samples": lag,
