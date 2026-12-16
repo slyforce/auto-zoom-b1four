@@ -11,17 +11,33 @@ function createZoomInput(rate) {
   function align(reference, samples, seconds = 2) {
     const limit = Math.min(Math.floor(rate * seconds), samples.length - Math.floor(rate * 0.5));
     const stride = Math.max(1, Math.floor(rate / 4000));
+    const coarseLagStep = Math.max(stride, Math.floor(rate / 200));
     let bestLag = 0, best = -Infinity;
-    for (let lag = -limit; lag <= limit; lag += stride) {
+    const scoreLag = (lag) => {
       const a = Math.max(0, -lag), b = Math.max(0, lag);
       const n = Math.min(reference.length - a, samples.length - b, rate * 4);
-      if (n <= 0) continue;
+      if (n <= 0) return -Infinity;
       let dot = 0, aa = 0, bb = 0;
       for (let i = 0; i < n; i += stride) {
         const x = reference[a + i], y = samples[b + i];
         dot += x * y; aa += x * x; bb += y * y;
       }
-      const score = dot / Math.sqrt(Math.max(1e-20, aa * bb));
+      return Math.abs(dot) / Math.sqrt(Math.max(1e-20, aa * bb));
+    };
+    // A dense scan over every possible 6-sample shift performed hundreds of
+    // millions of multiply-adds for a 30-second capture. Find a coarse peak,
+    // then refine only nearby sample offsets.
+    for (let lag = -limit; lag <= limit; lag += coarseLagStep) {
+      const score = scoreLag(lag);
+      if (score > best) { best = score; bestLag = lag; }
+    }
+    const boundaryScore = scoreLag(limit);
+    if (boundaryScore > best) { best = boundaryScore; bestLag = limit; }
+    const coarseBest = bestLag;
+    const refineStart = Math.max(-limit, coarseBest - coarseLagStep);
+    const refineEnd = Math.min(limit, coarseBest + coarseLagStep);
+    for (let lag = refineStart; lag <= refineEnd; lag += stride) {
+      const score = scoreLag(lag);
       if (score > best) { best = score; bestLag = lag; }
     }
     return { lagSamples: bestLag };
@@ -158,23 +174,25 @@ function compareZoomCaptures(reference, captures, rate) {
     const url = URL.createObjectURL(new Blob([source], { type: "text/javascript" }));
     return new Promise((resolve, reject) => {
       let worker;
+      const cleanup = () => {
+        worker?.terminate();
+        URL.revokeObjectURL(url);
+      };
       try {
         worker = new Worker(url);
         worker.onmessage = ({ data }) => {
-          worker.terminate();
+          cleanup();
           data.error ? reject(new Error(data.error)) : resolve(data);
         };
         worker.onerror = (error) => {
-          worker.terminate();
+          cleanup();
           reject(new Error(error.message || "Could not run the recording comparison."));
         };
         worker.postMessage({ reference, captures, rate: sampleRate },
           [reference.buffer, ...captures.map(({ samples }) => samples.buffer)]);
       } catch (error) {
-        worker?.terminate();
+        cleanup();
         reject(error);
-      } finally {
-        URL.revokeObjectURL(url);
       }
     });
   }

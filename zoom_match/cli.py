@@ -106,10 +106,9 @@ def _load_patch(path: Path, identifier: str | None) -> tuple[list[dict], str]:
 
 def _fit(args: argparse.Namespace) -> None:
     raise ValueError(
-        "Automatic fit/infer is unavailable until a bounded Ziddle-only search is implemented. "
-        "No surrogate audio is generated or scored. Use `zoom-match firmware-rank` with a "
-        "candidate report, or rank recordings made on the physical pedal. Install Ziddle with "
-        "`python3 scripts/setup-ziddle.py` for firmware rendering."
+        "The paired and target-only fit workflows are available in the local web app at "
+        "http://127.0.0.1:8765/. Start it with `scripts/zoom-match-server start`. "
+        "These CLI commands are not wired to the bounded Ziddle search."
     )
 
 
@@ -233,7 +232,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="zoom-match", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
 
-    paired = commands.add_parser("fit", help="reserved; currently disabled to prevent surrogate rendering")
+    paired = commands.add_parser("fit", help="use the local web app for bounded Ziddle-backed fitting")
     paired.add_argument("di", type=Path)
     paired.add_argument("target", type=Path)
     paired.add_argument("--max-shift", type=_nonnegative, default=0.5, help="maximum alignment lag in seconds")
@@ -241,7 +240,7 @@ def main(argv: list[str] | None = None) -> int:
     _fit_options(paired, "match")
     paired.set_defaults(handler=_fit)
 
-    infer = commands.add_parser("infer", help="reserved; currently disabled to prevent surrogate rendering")
+    infer = commands.add_parser("infer", help="use the local web app for target-only Ziddle-backed fitting")
     infer.add_argument("target", type=Path)
     _fit_options(infer, "inferred")
     infer.set_defaults(handler=_fit)

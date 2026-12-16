@@ -31,15 +31,24 @@ The browser's **Fit settings with B1 FOUR firmware** workflow works best with a 
 
 ## Reports and browser inspector
 
-Run the local frontend and Ziddle render backend together:
+Run the local frontend and Ziddle render backend together. In WSL, install the
+user service once so it is managed independently from this chat or terminal:
 
-To serve the static inspector:
+```sh
+scripts/zoom-match-server install
+scripts/zoom-match-server status
+```
+
+Open `http://127.0.0.1:8765/`. The enabled systemd user service restarts after
+failures while WSL is running. Logs are written to ignored `.local-ziddle/web.log`.
+Use `scripts/zoom-match-server stop`, `start`, or `restart` to manage it.
+The foreground command remains available for development:
 
 ```sh
 python -m zoom_match.server
 ```
 
-Then open `http://127.0.0.1:8765/`. The service serves the static inspector and processes fit and audition requests through Ziddle. It binds to loopback only. User audio remains in the browser until explicitly submitted; fit uploads the paired DI and target to the local service for temporary processing, while browser capture ranking handles analog WAVs locally.
+The service serves the static inspector and processes fit and audition requests through Ziddle. It binds to loopback only, accepting both `127.0.0.1` and `localhost` browser origins. User audio remains in the browser until explicitly submitted; fit uploads the target and optional DI to the local service for temporary processing, while browser capture ranking handles analog WAVs locally.
 
 The USB pedal panel uses Windows Web MIDI and the PTCF v1 codec. It reviews the destination, backs up the original patch, and verifies read-back for each slot write. See [USB patch transfer](docs/zoom-usb-patch-transfer.md).
 

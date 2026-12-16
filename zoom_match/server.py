@@ -14,9 +14,10 @@ import json
 import math
 import mimetypes
 import secrets
+import signal
 import soundfile as sf
 from pathlib import Path
-from threading import Lock
+from threading import Lock, Thread
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import tempfile
@@ -298,16 +299,21 @@ class FitService:
             budget = payload.get("budget", 8)
             if isinstance(budget, bool) or not isinstance(budget, int) or not 1 <= budget <= 12:
                 raise ValueError("budget must be an integer from 1 to 12.")
-            job.report = fit_firmware(self.renderer, dry, reference, base_patch, Path(job.directory.name), budget=budget)
+            with self.lock: job.progress, job.total = 0, budget
+            def report_progress(done: int, total: int) -> None:
+                with self.lock: job.progress, job.total = done, total
+            job.report = fit_firmware(self.renderer, dry, reference, base_patch, Path(job.directory.name), budget=budget, progress=report_progress)
             job.report["input_mode"] = input_mode
             if di is None:
                 job.report["assumptions"] = ["Target-only input uses a synthetic generic bass DI inferred from target pitch and note timing.", "The original performance DI, pickup, articulation, and source dynamics cannot be recovered; results depend on this generic hypothesis."]
             root = Path(job.directory.name)
             names = {"dry.wav", "reference.wav"} | {c["firmware_file"] for c in job.report["candidates"]}
             job.audio = {name: root / name for name in names}
-            job.status, job.message = "done", "Exact firmware search complete."
+            with self.lock:
+                job.status, job.message = "done", "Exact firmware search complete."
         except Exception as exc:
-            job.status, job.message = "error", str(exc)[:500]
+            with self.lock:
+                job.status, job.message = "error", str(exc)[:500]
         finally:
             target.unlink(missing_ok=True); di.unlink(missing_ok=True)
 
@@ -317,12 +323,19 @@ class FitService:
             if not job: raise KeyError("Fit job expired or does not exist.")
             if result:
                 if job.status != "done": raise RuntimeError("Firmware fit is not complete.")
-                files = {name: base64.b64encode(path.read_bytes()).decode("ascii") for name, path in (job.audio or {}).items()}
-                return {"report": job.report, "audio": files}
-            out = {"status": job.status, "message": job.message}
-            if job.progress is not None: out["progress"] = job.progress
-            if job.total is not None: out["total"] = job.total
-            return out
+                report, audio_paths = job.report, dict(job.audio or {})
+            else:
+                out = {"status": job.status, "message": job.message}
+                if job.progress is not None: out["progress"] = job.progress
+                if job.total is not None: out["total"] = job.total
+                return out
+        # Result WAVs can total tens of megabytes. Read and encode them after
+        # releasing the service lock so uploads and job polling remain responsive.
+        try:
+            files = {name: base64.b64encode(path.read_bytes()).decode("ascii") for name, path in audio_paths.items()}
+        except OSError as exc:
+            raise KeyError("Firmware fit result is no longer available.") from exc
+        return {"report": report, "audio": files}
 
 
 def _read_excerpt(path: Path, start_seconds: float, duration_seconds: float) -> "np.ndarray":
@@ -357,11 +370,12 @@ class RenderRequestHandler(BaseHTTPRequestHandler):
         return self.server.render_service  # type: ignore[attr-defined]
 
     def _same_origin(self) -> bool:
-        expected_host = f"127.0.0.1:{self.server.server_port}"
-        if self.headers.get("Host", "").lower() != expected_host:
+        port = self.server.server_port
+        host = self.headers.get("Host", "").lower()
+        if host not in {f"127.0.0.1:{port}", f"localhost:{port}"}:
             return False
         origin = self.headers.get("Origin")
-        return origin is None or origin == f"http://{expected_host}"
+        return origin is None or origin.lower() == f"http://{host}"
 
     def _send(self, code: int, body: bytes, content_type: str) -> None:
         self.send_response(code)
@@ -370,7 +384,13 @@ class RenderRequestHandler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError):
+            # The browser may have navigated away while an audio/report body
+            # was being sent. This is a normal client disconnect, not a server
+            # failure worth dumping a traceback for.
+            pass
 
     def _json(self, code: int, payload: dict) -> None:
         self._send(code, json.dumps(payload, separators=(",", ":")).encode(), "application/json; charset=utf-8")
@@ -525,6 +545,12 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     server = build_server(args.port)
     print(f"Ziddle render API listening on http://127.0.0.1:{server.server_port}/")
+    def request_shutdown(_signum: int, _frame: object) -> None:
+        # shutdown() must run off the serve_forever thread. The normal finally
+        # block then drains render workers and removes their temporary files.
+        Thread(target=server.shutdown, name="server-shutdown", daemon=True).start()
+
+    signal.signal(signal.SIGTERM, request_shutdown)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

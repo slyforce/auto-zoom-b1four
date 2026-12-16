@@ -150,7 +150,10 @@
       }
     } catch (error) {
       if (error.name !== "AbortError" && current()) {
-        status.textContent = "Firmware render failed: " + (error.message || "The local Ziddle service is unavailable.");
+        const networkFailure = error instanceof TypeError && /fetch/i.test(error.message);
+        status.textContent = networkFailure
+          ? "Firmware render failed: cannot reach the local Ziddle service. Start it with scripts/zoom-match-server start."
+          : "Firmware render failed: " + (error.message || "The local Ziddle service is unavailable.");
         if (mode === "wet") setMedia("clean", false, previousPosition);
       }
     } finally {
